@@ -1,0 +1,6 @@
+{
+  "name": "Veltrix FX — AI Forex Market Analysis & Risk Prevention",
+  "description": "AI-powered Forex and financial market intelligence, pre-trade risk detection and prevention engine, and CSV trading performance analytics for retail traders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
