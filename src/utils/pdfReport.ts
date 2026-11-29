@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { CsvAnalysisReport, MarketAnalysisReport, RiskAssessmentReport } from '../types';
+import type { CsvAnalysisReport, MarketAnalysisReport, RiskAssessmentReport, SimPerformanceReport } from '../types';
 
 export function sanitizeCsvCell(val: unknown): string {
   const str = String(val ?? '');
@@ -420,4 +420,122 @@ export function exportMarketReportPdf(report: MarketAnalysisReport): void {
   });
 
   doc.save(`veltrix_market_analysis_${report.displayName.replace(/[^\w]/g, '_')}.pdf`);
+}
+
+export function exportSimPerformanceReportPdf(report: SimPerformanceReport): void {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const margin = 40;
+  const pageWidth = 595;
+  const contentWidth = pageWidth - margin * 2;
+  let y = 44;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > 790) {
+      doc.addPage();
+      y = 48;
+    }
+  };
+
+  // Header Banner
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageWidth, 74, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(255, 255, 255);
+  doc.text('VELTRIX FX — PAPER TRADING SIMULATION REPORT', margin, 34);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(148, 163, 184);
+  doc.text(
+    `Session: ${report.sessionName}  |  Virtual Capital Only (${report.currency})  |  Generated: ${new Date(report.generatedAt).toLocaleString()}`,
+    margin,
+    54
+  );
+
+  y = 96;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('1. Executive Performance Summary', margin, y);
+  y += 14;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  const summaryLines = doc.splitTextToSize(report.aiSummary, contentWidth);
+  doc.text(summaryLines, margin, y);
+  y += summaryLines.length * 13 + 14;
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Metric', 'Value', 'Metric', 'Value']],
+    body: [
+      ['Initial Virtual Balance', `${report.currency} ${report.initialBalance.toLocaleString()}`, 'Final Account Equity', `${report.currency} ${report.finalEquity.toLocaleString()}`],
+      ['Available Virtual Cash', `${report.currency} ${report.availableCash.toLocaleString()}`, 'Invested Capital', `${report.currency} ${report.totalInvestedCapital.toLocaleString()}`],
+      ['Net P&L', `${report.currency} ${report.netPnl >= 0 ? '+' : ''}${report.netPnl.toFixed(2)}`, 'Overall Return %', `${report.returnPct >= 0 ? '+' : ''}${report.returnPct.toFixed(2)}%`],
+      ['Realized / Unrealized P&L', `${report.realizedPnl.toFixed(2)} / ${report.unrealizedPnl.toFixed(2)}`, 'Total Closed Trades', `${report.totalTrades} (${report.winningTrades}W / ${report.losingTrades}L)`],
+      ['Win Rate', `${report.winRatePct.toFixed(1)}%`, 'Profit Factor', report.profitFactor != null ? String(report.profitFactor) : 'N/A'],
+      ['Average Win / Average Loss', `${report.avgWin.toFixed(2)} / ${report.avgLoss.toFixed(2)}`, 'Maximum Drawdown', `${report.currency} ${report.maxDrawdown.toFixed(2)}`],
+      ['Best Trade', report.bestTrade ? `${report.bestTrade.symbol} (+${report.bestTrade.netPnl.toFixed(2)})` : 'N/A', 'Worst Trade', report.worstTrade ? `${report.worstTrade.symbol} (${report.worstTrade.netPnl.toFixed(2)})` : 'N/A'],
+      ['Total Fees & Slippage', `${report.currency} ${report.totalCharges.toFixed(2)}`, 'Stop-Loss Coverage', `${report.riskAnalysis.stopLossCoveragePct}%`],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8.5 },
+    styles: { fontSize: 8.5, cellPadding: 5 },
+  });
+
+  y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || y + 180) + 18;
+
+  if (report.assetWisePerformance.length > 0) {
+    ensureSpace(100);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('2. Asset-Wise Performance Breakdown', margin, y);
+    y += 10;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Instrument', 'Trades', 'Win Rate', `Net P&L (${report.currency})`]],
+      body: report.assetWisePerformance.map((a) => [
+        a.asset,
+        String(a.trades),
+        `${a.winRate}%`,
+        `${a.pnl >= 0 ? '+' : ''}${a.pnl.toFixed(2)}`,
+      ]),
+      theme: 'grid',
+      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8.5 },
+      styles: { fontSize: 8.5, cellPadding: 5 },
+    });
+    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || y + 90) + 18;
+  }
+
+  ensureSpace(80);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('3. Portfolio Risk Analysis', margin, y);
+  y += 14;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  const riskLines = doc.splitTextToSize(
+    `${report.riskAnalysis.summary} Open Positions: ${report.riskAnalysis.openPositionsCount} (${report.riskAnalysis.unprotectedPositionsCount} without SL) | Active Exposure: ${report.riskAnalysis.currentExposurePct}% | Top Asset Concentration: ${report.riskAnalysis.topAssetConcentrationPct}%.`,
+    contentWidth
+  );
+  doc.text(riskLines, margin, y);
+  y += riskLines.length * 13 + 14;
+
+  if (report.aiRecommendations.length > 0) {
+    ensureSpace(60);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('4. AI-Generated Improvement Recommendations', margin, y);
+    y += 14;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    for (const rec of report.aiRecommendations) {
+      const wrapped = doc.splitTextToSize(`• ${rec}`, contentWidth - 10);
+      ensureSpace(wrapped.length * 13 + 6);
+      doc.text(wrapped, margin + 6, y);
+      y += wrapped.length * 13 + 4;
+    }
+  }
+
+  doc.save(`veltrix_paper_trading_report_${report.sessionName.replace(/[^\w]/g, '_')}.pdf`);
 }

@@ -593,7 +593,11 @@ export async function evaluateTradeRisk(inputs: RiskInputPayload): Promise<Omit<
   };
 }
 
-export function buildRiskAnalyticsOverview(userId: number, rangeDays?: number) {
+export function buildRiskAnalyticsOverview(
+  userId: number,
+  rangeDays?: number,
+  source: 'csv' | 'paper' | 'combined' = 'paper'
+) {
   const riskRows = db
     .prepare(
       `SELECT id, symbol, direction, overall_score, risk_category, report_json, created_at
@@ -655,13 +659,13 @@ export function buildRiskAnalyticsOverview(userId: number, rangeDays?: number) {
     assessments: v.count,
   }));
 
-  // Separate sources: Simulated Trades vs Latest Uploaded CSV (never silently mixed)
+  // Load Paper Trading closed trades & open positions separately from Uploaded CSV
   const simTrades = db
     .prepare(
       `SELECT symbol, display_name, net_pnl, closed_at
        FROM sim_trades
        WHERE user_id = ?
-       ORDER BY closed_at ASC LIMIT 200`
+       ORDER BY closed_at ASC LIMIT 250`
     )
     .all(userId) as Array<{ symbol: string; display_name: string; net_pnl: number; closed_at: string }>;
 
@@ -669,46 +673,185 @@ export function buildRiskAnalyticsOverview(userId: number, rangeDays?: number) {
     .prepare(`SELECT file_name, report_json FROM csv_analyses WHERE user_id = ? ORDER BY id DESC LIMIT 1`)
     .get(userId) as { file_name: string; report_json: string } | undefined;
 
+  const computeSeriesFromTrades = (trades: Array<{ date: string; pnl: number }>) => {
+    let cum = 0;
+    let peak = 0;
+    const ddSeries: Array<{ label: string; drawdown: number }> = [];
+    const dMap = new Map<string, number>();
+    for (const t of trades) {
+      cum += t.pnl;
+      if (cum > peak) peak = cum;
+      ddSeries.push({ label: t.date, drawdown: Number((-(peak - cum)).toFixed(2)) });
+      dMap.set(t.date, (dMap.get(t.date) || 0) + t.pnl);
+    }
+    return {
+      drawdownSeries: ddSeries,
+      dailyPnlSeries: Array.from(dMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, pnl]) => ({ date, pnl: Number(pnl.toFixed(2)) })),
+    };
+  };
+
+  let csvTradesFlat: Array<{ date: string; pnl: number }> = [];
+  let csvFileName = '';
+  if (latestCsv) {
+    csvFileName = latestCsv.file_name;
+    try {
+      const parsedCsv = JSON.parse(latestCsv.report_json);
+      const curve = Array.isArray(parsedCsv.stats?.cumulativeCurve) ? parsedCsv.stats.cumulativeCurve : [];
+      csvTradesFlat = curve.map((c: { date: string; tradePnl: number }) => ({
+        date: String(c.date || '').slice(0, 10),
+        pnl: Number(c.tradePnl || 0),
+      }));
+    } catch {
+      csvTradesFlat = [];
+    }
+  }
+
+  const paperTradesFlat = simTrades
+    .filter((t) => !cutoffMs || new Date(t.closed_at).getTime() >= cutoffMs)
+    .map((t) => ({
+      date: t.closed_at.slice(0, 10),
+      pnl: Number(t.net_pnl),
+    }));
+
+  const csvFiltered = csvTradesFlat.filter((t) => !cutoffMs || new Date(t.date).getTime() >= cutoffMs);
+
   let tradeSource = 'No Trade History Yet';
   let drawdownSeries: Array<{ label: string; drawdown: number }> = [];
   let dailyPnlSeries: Array<{ date: string; pnl: number }> = [];
 
-  if (simTrades.length > 0) {
-    tradeSource = 'Simulated Paper Trades';
+  if (source === 'paper') {
+    tradeSource = paperTradesFlat.length > 0 ? 'Paper Trading Risk (Virtual Trades Only)' : 'Paper Trading Risk (No Closed Paper Trades Yet)';
+    const built = computeSeriesFromTrades(paperTradesFlat);
+    drawdownSeries = built.drawdownSeries;
+    dailyPnlSeries = built.dailyPnlSeries;
+  } else if (source === 'csv') {
+    tradeSource = csvFiltered.length > 0 ? `CSV Trading Risk (${csvFileName})` : 'CSV Trading Risk (No Uploaded CSV Yet)';
+    const built = computeSeriesFromTrades(csvFiltered);
+    drawdownSeries = built.drawdownSeries;
+    dailyPnlSeries = built.dailyPnlSeries;
+  } else {
+    const merged = [...paperTradesFlat, ...csvFiltered].sort((a, b) => a.date.localeCompare(b.date));
+    tradeSource =
+      merged.length > 0
+        ? `Combined Trading Risk (Paper Trades + ${csvFileName || 'CSV'})`
+        : 'Combined Trading Risk (No Trade History Yet)';
+    const built = computeSeriesFromTrades(merged);
+    drawdownSeries = built.drawdownSeries;
+    dailyPnlSeries = built.dailyPnlSeries;
+  }
+
+  // Compute live Paper Portfolio Risk Metrics from latest active paper trading session
+  let paperPortfolioRisk = null;
+  const latestSession = db
+    .prepare(`SELECT * FROM sim_sessions WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1`)
+    .get(userId) as
+    | { id: number; name: string; starting_balance: number; available_cash: number; currency: string }
+    | undefined;
+
+  if (latestSession) {
+    const openOrders = db
+      .prepare(
+        `SELECT symbol, display_name, side, quantity, entry_price, stop_loss, take_profit
+         FROM sim_orders
+         WHERE session_id = ? AND user_id = ? AND status = 'OPEN'`
+      )
+      .all(latestSession.id, userId) as Array<{
+      symbol: string;
+      display_name: string;
+      side: 'BUY' | 'SELL';
+      quantity: number;
+      entry_price: number;
+      stop_loss: number | null;
+      take_profit: number | null;
+    }>;
+
+    const sessionTrades = db
+      .prepare(`SELECT net_pnl FROM sim_trades WHERE session_id = ? AND user_id = ? ORDER BY closed_at ASC`)
+      .all(latestSession.id, userId) as Array<{ net_pnl: number }>;
+
+    let totalInvested = 0;
+    const perAssetInvested = new Map<string, number>();
+    let unprotected = 0;
+    const rrValues: number[] = [];
+
+    for (const o of openOrders) {
+      const val = o.entry_price * o.quantity;
+      totalInvested += val;
+      perAssetInvested.set(o.display_name, (perAssetInvested.get(o.display_name) || 0) + val);
+      if (o.stop_loss == null) {
+        unprotected++;
+      } else if (o.take_profit != null) {
+        const riskDist = Math.abs(o.entry_price - o.stop_loss);
+        const rewardDist = Math.abs(o.take_profit - o.entry_price);
+        if (riskDist > 0) rrValues.push(rewardDist / riskDist);
+      }
+    }
+
+    const currentEquity = Math.max(1, latestSession.available_cash + totalInvested);
+    const currentExposurePct = Number(((totalInvested / currentEquity) * 100).toFixed(1));
+    let topAssetSymbol: string | null = null;
+    let topAssetVal = 0;
+    for (const [sym, val] of perAssetInvested.entries()) {
+      if (val > topAssetVal) {
+        topAssetVal = val;
+        topAssetSymbol = sym;
+      }
+    }
+    const topAssetConcentrationPct =
+      totalInvested > 0 ? Number(((topAssetVal / totalInvested) * 100).toFixed(1)) : 0;
+    const stopLossCoveragePct =
+      openOrders.length > 0 ? Number((((openOrders.length - unprotected) / openOrders.length) * 100).toFixed(1)) : 100;
+
     let cum = 0;
-    let peak = 0;
-    const dMap = new Map<string, number>();
-    for (const t of simTrades) {
+    let peak = latestSession.starting_balance;
+    let maxDd = 0;
+    for (const t of sessionTrades) {
       cum += t.net_pnl;
-      if (cum > peak) peak = cum;
-      const d = t.closed_at.slice(0, 10);
-      drawdownSeries.push({ label: d, drawdown: Number((-(peak - cum)).toFixed(2)) });
-      dMap.set(d, (dMap.get(d) || 0) + t.net_pnl);
+      const eq = latestSession.starting_balance + cum;
+      if (eq > peak) peak = eq;
+      if (peak - eq > maxDd) maxDd = peak - eq;
     }
-    dailyPnlSeries = Array.from(dMap.entries()).map(([date, pnl]) => ({ date, pnl: Number(pnl.toFixed(2)) }));
-  } else if (latestCsv) {
-    try {
-      const parsedCsv = JSON.parse(latestCsv.report_json);
-      tradeSource = `Uploaded CSV (${latestCsv.file_name})`;
-      drawdownSeries = (parsedCsv.stats?.cumulativeCurve || []).map((c: { date: string; drawdown: number }) => ({
-        label: c.date,
-        drawdown: c.drawdown,
-      }));
-      dailyPnlSeries = (parsedCsv.stats?.dailyPerformance || []).map((d: { date: string; pnl: number }) => ({
-        date: d.date,
-        pnl: d.pnl,
-      }));
-    } catch {
-      // Leave empty if unparseable
-    }
+
+    const avgRiskReward =
+      rrValues.length > 0
+        ? Number((rrValues.reduce((a, b) => a + b, 0) / rrValues.length).toFixed(2))
+        : null;
+
+    let portfolioRiskScore = 15;
+    if (unprotected > 0) portfolioRiskScore += 35;
+    if (currentExposurePct > 70) portfolioRiskScore += 30;
+    else if (currentExposurePct > 45) portfolioRiskScore += 18;
+    if (topAssetConcentrationPct > 60 && openOrders.length > 0) portfolioRiskScore += 15;
+    if (maxDd > latestSession.starting_balance * 0.15) portfolioRiskScore += 15;
+
+    paperPortfolioRisk = {
+      sessionName: latestSession.name,
+      currency: latestSession.currency,
+      currentEquity: Number(currentEquity.toFixed(2)),
+      openPositionsCount: openOrders.length,
+      totalInvestedCapital: Number(totalInvested.toFixed(2)),
+      currentExposurePct,
+      topAssetSymbol,
+      topAssetConcentrationPct,
+      unprotectedPositionsCount: unprotected,
+      stopLossCoveragePct,
+      unrealizedPnl: 0,
+      avgRiskReward,
+      maxDrawdown: Number(maxDd.toFixed(2)),
+      riskStatus: categorizeOverallScore(Math.min(100, portfolioRiskScore)),
+    };
   }
 
   return {
+    source,
     historicalRiskTrend,
     assetWiseRisk,
     riskVsReturnScatter,
     tradeMetricsSource: tradeSource,
     drawdownSeries,
     dailyPnlSeries,
+    paperPortfolioRisk,
   };
 }

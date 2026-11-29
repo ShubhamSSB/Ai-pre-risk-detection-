@@ -137,6 +137,32 @@ function buildCsvPnlAnalytics(
   const approxReturnPct = baseEquity > 0 ? (realizedPnl / baseEquity) * 100 : 0;
   const scaledCharges =
     allPoints.length > 0 ? (report.stats.totalCharges * totalTrades) / allPoints.length : 0;
+  const avgProfit = winningTrades > 0 ? totalProfit / winningTrades : 0;
+  const avgLoss = losingTrades > 0 ? totalLoss / losingTrades : 0;
+  const profitFactor = totalLoss > 0 ? Number((totalProfit / totalLoss).toFixed(2)) : null;
+
+  const weeklyMap = new Map<string, { pnl: number; trades: number }>();
+  const winRateTrend: Array<{ tradeIndex: number; date: string; winRatePct: number }> = [];
+  let runWins = 0;
+  filtered.forEach((pt, idx) => {
+    const dt = new Date(pt.date);
+    if (!Number.isNaN(dt.getTime())) {
+      const day = dt.getUTCDay();
+      const diff = (day + 6) % 7;
+      const mon = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate() - diff));
+      const weekKey = mon.toISOString().slice(0, 10);
+      const w = weeklyMap.get(weekKey) || { pnl: 0, trades: 0 };
+      w.pnl += pt.tradePnl;
+      w.trades++;
+      weeklyMap.set(weekKey, w);
+    }
+    if (pt.tradePnl > 0) runWins++;
+    winRateTrend.push({
+      tradeIndex: idx + 1,
+      date: pt.date,
+      winRatePct: Number(((runWins / (idx + 1)) * 100).toFixed(1)),
+    });
+  });
 
   return {
     sourceLabel: `Uploaded CSV Trade History (${report.fileName})`,
@@ -156,12 +182,18 @@ function buildCsvPnlAnalytics(
     losingTrades,
     breakevenTrades,
     winRatePct: Number(winRatePct.toFixed(1)),
+    avgProfit: Number(avgProfit.toFixed(2)),
+    avgLoss: Number(avgLoss.toFixed(2)),
+    profitFactor,
     maxDrawdown: Number(maxDrawdown.toFixed(2)),
     totalCharges: Number(scaledCharges.toFixed(2)),
     cumulativeCurve,
     dailyPnlSeries: Array.from(dailyMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, v]) => ({ date, pnl: Number(v.pnl.toFixed(2)), trades: v.trades })),
+    weeklyPnlSeries: Array.from(weeklyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([week, v]) => ({ week, pnl: Number(v.pnl.toFixed(2)), trades: v.trades })),
     monthlyPnlSeries: Array.from(monthlyMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([month, v]) => ({ month, pnl: Number(v.pnl.toFixed(2)), trades: v.trades })),
@@ -182,6 +214,8 @@ function buildCsvPnlAnalytics(
       { label: 'Losing', count: losingTrades },
       { label: 'Breakeven', count: breakevenTrades },
     ],
+    tradeDurationBuckets: [],
+    winRateTrend,
   };
 }
 

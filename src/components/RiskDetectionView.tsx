@@ -153,6 +153,7 @@ export const RiskDetectionView: React.FC<RiskDetectionViewProps> = ({
   const [selectedFactorId, setSelectedFactorId] = useState<string | null>(null);
   const [history, setHistory] = useState<RiskHistoryItem[]>([]);
   const [analyticsRangeDays, setAnalyticsRangeDays] = useState<number>(0);
+  const [riskSource, setRiskSource] = useState<'paper' | 'csv' | 'combined'>('paper');
   const [riskAnalytics, setRiskAnalytics] = useState<RiskAnalyticsOverview | null>(null);
 
   const [loading, setLoading] = useState(false);
@@ -166,13 +167,14 @@ export const RiskDetectionView: React.FC<RiskDetectionViewProps> = ({
       .catch(() => {});
   }, []);
 
-  const loadRiskHistoryAndAnalytics = useCallback(async (days: number) => {
+  const loadRiskHistoryAndAnalytics = useCallback(async (days: number, source: 'paper' | 'csv' | 'combined') => {
     try {
+      const qs = new URLSearchParams();
+      if (days > 0) qs.set('rangeDays', String(days));
+      qs.set('source', source);
       const [histRes, analyticsRes] = await Promise.all([
         apiRequest<{ items: RiskHistoryItem[] }>('/api/risk/history'),
-        apiRequest<RiskAnalyticsOverview>(
-          `/api/risk/analytics${days > 0 ? `?rangeDays=${days}` : ''}`
-        ),
+        apiRequest<RiskAnalyticsOverview>(`/api/risk/analytics?${qs.toString()}`),
       ]);
       setHistory(histRes.items);
       setRiskAnalytics(analyticsRes);
@@ -182,8 +184,8 @@ export const RiskDetectionView: React.FC<RiskDetectionViewProps> = ({
   }, []);
 
   useEffect(() => {
-    loadRiskHistoryAndAnalytics(analyticsRangeDays);
-  }, [analyticsRangeDays, loadRiskHistoryAndAnalytics]);
+    loadRiskHistoryAndAnalytics(analyticsRangeDays, riskSource);
+  }, [analyticsRangeDays, riskSource, loadRiskHistoryAndAnalytics]);
 
   const fetchRiskChart = useCallback(async (sym: string, tf: string) => {
     if (!sym.trim()) return;
@@ -343,7 +345,7 @@ export const RiskDetectionView: React.FC<RiskDetectionViewProps> = ({
       setReport(data.report);
       const topRisk = [...data.report.factors].sort((a, b) => b.score - a.score)[0];
       setSelectedFactorId(topRisk?.id || null);
-      loadRiskHistoryAndAnalytics(analyticsRangeDays);
+      loadRiskHistoryAndAnalytics(analyticsRangeDays, riskSource);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to evaluate trade risk.');
     } finally {
@@ -984,28 +986,116 @@ export const RiskDetectionView: React.FC<RiskDetectionViewProps> = ({
               <strong>{riskAnalytics?.tradeMetricsSource || 'Current Audit & Live Market'}</strong>).
             </p>
           </div>
-          <div className="flex items-center gap-1">
-            {[
-              { days: 7, label: '7d' },
-              { days: 30, label: '30d' },
-              { days: 90, label: '90d' },
-              { days: 0, label: 'All History' },
-            ].map((opt) => (
-              <button
-                key={opt.days}
-                type="button"
-                onClick={() => setAnalyticsRangeDays(opt.days)}
-                className={`px-2.5 py-1 rounded text-xs font-semibold ${
-                  analyticsRangeDays === opt.days
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 p-0.5 bg-slate-50 dark:bg-[#0D1320]">
+              {(
+                [
+                  { id: 'paper', label: 'Paper Trading Risk' },
+                  { id: 'csv', label: 'CSV Trading Risk' },
+                  { id: 'combined', label: 'Combined Risk' },
+                ] as const
+              ).map((src) => (
+                <button
+                  key={src.id}
+                  type="button"
+                  onClick={() => setRiskSource(src.id)}
+                  className={`px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap ${
+                    riskSource === src.id
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {src.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
+              {[
+                { days: 7, label: '7d' },
+                { days: 30, label: '30d' },
+                { days: 90, label: '90d' },
+                { days: 0, label: 'All History' },
+              ].map((opt) => (
+                <button
+                  key={opt.days}
+                  type="button"
+                  onClick={() => setAnalyticsRangeDays(opt.days)}
+                  className={`px-2.5 py-1 rounded text-xs font-semibold ${
+                    analyticsRangeDays === opt.days
+                      ? 'bg-slate-900 dark:bg-slate-700 text-white'
+                      : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
+
+        {/* Live Paper Trading Portfolio Risk Monitor */}
+        {riskAnalytics?.paperPortfolioRisk && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <div className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                  LIVE PAPER TRADING PORTFOLIO RISK MONITOR
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Session: {riskAnalytics.paperPortfolioRisk.sessionName} ({riskAnalytics.paperPortfolioRisk.currency})
+                </h3>
+              </div>
+              <span
+                className={`text-xs font-extrabold tracking-wide ${
+                  getCategoryPalette(riskAnalytics.paperPortfolioRisk.riskStatus).text
+                }`}
+              >
+                {riskAnalytics.paperPortfolioRisk.riskStatus}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+              <SummaryMetric
+                label="Portfolio Exposure"
+                value={`${riskAnalytics.paperPortfolioRisk.currentExposurePct}%`}
+                sub={`Invested ${riskAnalytics.paperPortfolioRisk.currency} ${riskAnalytics.paperPortfolioRisk.totalInvestedCapital.toLocaleString()}`}
+              />
+              <SummaryMetric
+                label="Top Concentration"
+                value={`${riskAnalytics.paperPortfolioRisk.topAssetConcentrationPct}%`}
+                sub={riskAnalytics.paperPortfolioRisk.topAssetSymbol || 'No open asset'}
+              />
+              <SummaryMetric
+                label="Stop-Loss Coverage"
+                value={`${riskAnalytics.paperPortfolioRisk.stopLossCoveragePct}%`}
+                sub={`${riskAnalytics.paperPortfolioRisk.unprotectedPositionsCount} unprotected`}
+              />
+              <SummaryMetric
+                label="Open Positions"
+                value={String(riskAnalytics.paperPortfolioRisk.openPositionsCount)}
+                sub="Active virtual trades"
+              />
+              <SummaryMetric
+                label="Unrealized P&L"
+                value={`${riskAnalytics.paperPortfolioRisk.unrealizedPnl >= 0 ? '+' : ''}${riskAnalytics.paperPortfolioRisk.unrealizedPnl.toFixed(2)}`}
+                sub={riskAnalytics.paperPortfolioRisk.currency}
+              />
+              <SummaryMetric
+                label="Avg Risk : Reward"
+                value={
+                  riskAnalytics.paperPortfolioRisk.avgRiskReward != null
+                    ? `1 : ${riskAnalytics.paperPortfolioRisk.avgRiskReward}`
+                    : '—'
+                }
+                sub="Realized trade ratio"
+              />
+              <SummaryMetric
+                label="Max Drawdown"
+                value={`${riskAnalytics.paperPortfolioRisk.currency} ${riskAnalytics.paperPortfolioRisk.maxDrawdown.toFixed(2)}`}
+                sub="Historical peak-to-trough"
+              />
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* 1. Risk Factor Comparison Bar Chart */}

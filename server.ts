@@ -7,6 +7,7 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
   generateCsvAiFeedback,
+  generateDashboardAiInsights,
   generateMarketIntelligence,
   generateRiskAiExplanation,
 } from './server/aiService.ts';
@@ -26,19 +27,25 @@ import {
 import { previewCsvFile, processCsvTrades } from './server/csvEngine.ts';
 import { db, formatPublicUser, type UserRow } from './server/db.ts';
 import {
+  computeMarketStatus,
   computeTechnicalAndFlow,
   fetchChartBundle,
-  fetchDashboardBenchmarks,
+  fetchDashboardMarketCards,
   fetchMarketData,
+  fetchWatchlistQuotes,
   INSTRUMENT_CATALOG,
   SUPPORTED_TIMEFRAMES,
 } from './server/marketData.ts';
 import { buildRiskAnalyticsOverview, evaluateTradeRisk } from './server/riskEngine.ts';
 import {
+  buildPnlAnalytics,
+  buildSimPerformanceReport,
   cancelPendingSimOrder,
   closeSimPositionManually,
   createSimSession,
+  evaluatePreTradeSimRisk,
   getOrCreateDefaultSimSession,
+  listSimOrders,
   listUserSimSessions,
   modifySimOrder,
   placeSimOrder,
@@ -48,6 +55,8 @@ import {
 import type {
   CsvAnalysisReport,
   CsvColumnMapping,
+  DashboardAnalyticsResponse,
+  DashboardNotificationItem,
   MarketAnalysisReport,
   RiskAssessmentReport,
   RiskInputPayload,
@@ -88,7 +97,7 @@ app.post('/api/auth/register', (req, res) => {
     const fullName = String(req.body?.fullName ?? '').trim();
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
-    const confirmPassword = String(req.body?.confirmPassword ?? '');
+    const confirmPassword = String(req.body?.confirmPassword ?? password);
 
     if (fullName.length < 2 || fullName.length > 80) {
       res.status(400).json({ error: 'Full name must be between 2 and 80 characters.' });
@@ -115,7 +124,10 @@ app.post('/api/auth/register', (req, res) => {
 
     const { hash, salt } = hashPassword(password);
     const info = db
-      .prepare(`INSERT INTO users (full_name, email, password_hash, password_salt) VALUES (?, ?, ?, ?)`)
+      .prepare(
+        `INSERT INTO users (full_name, email, password_hash, password_salt)
+         VALUES (?, ?, ?, ?)`
+      )
       .run(fullName, email, hash, salt);
 
     const userRow = db.prepare(`SELECT * FROM users WHERE id = ?`).get(info.lastInsertRowid) as UserRow;
@@ -138,7 +150,7 @@ app.post('/api/auth/login', (req, res) => {
     const rememberMe = Boolean(req.body?.rememberMe);
 
     if (!EMAIL_REGEX.test(email) || !password) {
-      res.status(400).json({ error: 'Please provide both a valid email address and password.' });
+      res.status(400).json({ error: 'Please provide a valid email address and password.' });
       return;
     }
 
@@ -242,10 +254,168 @@ app.post('/api/auth/reset-password', (req, res) => {
 // PHASE 2: DASHBOARD & SETTINGS ROUTES
 // ============================================================================
 
+async function buildUserDashboardAnalytics(
+  userId: number,
+  source: 'paper' | 'csv' | 'combined',
+  range: string,
+  fromDate?: string,
+  toDate?: string
+): Promise<DashboardAnalyticsResponse> {
+  const simSessions = db
+    .prepare(`SELECT id, starting_balance, available_cash, currency FROM sim_sessions WHERE user_id = ? ORDER BY updated_at DESC, id DESC`)
+    .all(userId) as Array<{ id: number; starting_balance: number; available_cash: number; currency: string }>;
+
+  const simTrades = db
+    .prepare(
+      `SELECT display_name, net_pnl, brokerage_charges, slippage_cost, opened_at, closed_at
+       FROM sim_trades WHERE user_id = ? ORDER BY closed_at ASC`
+    )
+    .all(userId) as Array<{
+    display_name: string;
+    net_pnl: number;
+    brokerage_charges: number;
+    slippage_cost: number;
+    opened_at: string;
+    closed_at: string;
+  }>;
+
+  const latestCsv = db
+    .prepare(`SELECT file_name, report_json FROM csv_analyses WHERE user_id = ? ORDER BY id DESC LIMIT 1`)
+    .get(userId) as { file_name: string; report_json: string } | undefined;
+
+  let csvTrades: Array<{ symbol: string; netPnl: number; charges: number; closedAt: string }> = [];
+  if (latestCsv) {
+    try {
+      const parsed = JSON.parse(latestCsv.report_json) as CsvAnalysisReport;
+      if (Array.isArray(parsed.stats?.cumulativeCurve) && parsed.stats.cumulativeCurve.length > 0) {
+        csvTrades = parsed.stats.cumulativeCurve.map((c) => ({
+          symbol: c.symbol || 'Instrument',
+          netPnl: Number(c.tradePnl || 0),
+          charges: 0,
+          closedAt: c.date,
+        }));
+      }
+    } catch {
+      csvTrades = [];
+    }
+  }
+
+  const paperTrades = simTrades.map((t) => ({
+    symbol: t.display_name,
+    netPnl: Number(t.net_pnl),
+    charges: Number(t.brokerage_charges || 0) + Number(t.slippage_cost || 0),
+    openedAt: t.opened_at,
+    closedAt: t.closed_at,
+  }));
+
+  const primarySession = simSessions[0];
+  const startingCapital = source === 'csv' ? 100000 : primarySession?.starting_balance ?? 100000;
+  const currency = source === 'csv' ? 'USD' : primarySession?.currency || 'INR';
+
+  let activeTrades: Array<{ symbol: string; netPnl: number; charges: number; openedAt?: string; closedAt: string }> = [];
+  let sourceLabel = 'Paper Trading (Virtual Trades)';
+  if (source === 'paper') {
+    activeTrades = paperTrades;
+    sourceLabel = 'Paper Trading (Virtual Trades)';
+  } else if (source === 'csv') {
+    activeTrades = csvTrades;
+    sourceLabel = latestCsv ? `Uploaded CSV (${latestCsv.file_name})` : 'Uploaded CSV Trading History';
+  } else {
+    activeTrades = [...paperTrades, ...csvTrades];
+    sourceLabel = `Combined View (Paper Trades + ${latestCsv ? latestCsv.file_name : 'CSV'})`;
+  }
+
+  const pnl = buildPnlAnalytics({
+    sourceLabel,
+    currency,
+    startingCapital,
+    unrealizedPnl: 0,
+    trades: activeTrades,
+    range,
+    fromDate,
+    toDate,
+  });
+
+  const riskRows = db
+    .prepare(
+      `SELECT id, symbol, overall_score, risk_category, created_at
+       FROM risk_assessments WHERE user_id = ? ORDER BY id ASC LIMIT 40`
+    )
+    .all(userId) as Array<{
+    id: number;
+    symbol: string;
+    overall_score: number;
+    risk_category: string;
+    created_at: string;
+  }>;
+
+  const marketCards = await fetchDashboardMarketCards();
+  const marketVolatility = marketCards
+    .filter((c) => c.volatilityPct != null)
+    .map((c) => ({
+      asset: c.shortLabel || c.displayName,
+      volatilityPct: Number(c.volatilityPct ?? 0),
+      changePercent: Number(c.changePercent ?? 0),
+    }));
+
+  const currentEquity = Number((startingCapital + pnl.netPnl).toFixed(2));
+
+  return {
+    source,
+    sourceLabel,
+    currency,
+    range,
+    hasPaperTrades: paperTrades.length > 0,
+    hasCsvTrades: csvTrades.length > 0,
+    summary: {
+      totalTrades: pnl.totalTrades,
+      winningTrades: pnl.winningTrades,
+      losingTrades: pnl.losingTrades,
+      breakevenTrades: pnl.breakevenTrades,
+      winRatePct: pnl.winRatePct,
+      totalProfit: pnl.totalProfit,
+      totalLoss: pnl.totalLoss,
+      netPnl: pnl.netPnl,
+      avgProfit: pnl.avgProfit,
+      avgLoss: pnl.avgLoss,
+      profitFactor: pnl.profitFactor,
+      maxDrawdown: pnl.maxDrawdown,
+      startingCapital,
+      currentEquity,
+    },
+    charts: {
+      cumulativePnl: pnl.cumulativeCurve,
+      dailyPnl: pnl.dailyPnlSeries,
+      monthlyPnl: pnl.monthlyPnlSeries,
+      winVsLossDonut: [
+        { name: 'Winning Trades', value: pnl.winningTrades },
+        { name: 'Losing Trades', value: pnl.losingTrades },
+        ...(pnl.breakevenTrades > 0 ? [{ name: 'Breakeven', value: pnl.breakevenTrades }] : []),
+      ],
+      assetWisePerformance: pnl.assetWisePnl,
+      riskScoreHistory: riskRows.map((r) => ({
+        id: r.id,
+        date: r.created_at.slice(0, 10),
+        label: `${r.symbol} (${r.created_at.slice(5, 10)})`,
+        score: r.overall_score,
+        category: r.risk_category,
+        symbol: r.symbol,
+      })),
+      marketVolatility,
+      tradingActivity: pnl.dailyPnlSeries.map((d) => ({
+        date: d.date,
+        trades: d.trades,
+        netPnl: d.pnl,
+      })),
+    },
+  };
+}
+
 app.get('/api/dashboard/overview', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const userId = req.user!.id;
-    const benchmarks = await fetchDashboardBenchmarks();
+    const forceRefresh = req.query.refresh === '1';
+    const marketCards = await fetchDashboardMarketCards(forceRefresh);
 
     const latestMarketRow = db
       .prepare(`SELECT id, symbol, display_name, timeframe, verdict, direction, methodology_score, created_at FROM market_analyses WHERE user_id = ? ORDER BY id DESC LIMIT 1`)
@@ -293,10 +463,12 @@ app.get('/api/dashboard/overview', requireAuth, async (req: AuthenticatedRequest
       marketCount: (db.prepare(`SELECT COUNT(*) as c FROM market_analyses WHERE user_id = ?`).get(userId) as { c: number }).c,
       riskCount: (db.prepare(`SELECT COUNT(*) as c FROM risk_assessments WHERE user_id = ?`).get(userId) as { c: number }).c,
       csvCount: (db.prepare(`SELECT COUNT(*) as c FROM csv_analyses WHERE user_id = ?`).get(userId) as { c: number }).c,
+      paperTradesCount: (db.prepare(`SELECT COUNT(*) as c FROM sim_trades WHERE user_id = ?`).get(userId) as { c: number }).c,
     };
 
-    // Derive aggregate market sentiment & volatility from real fetched benchmarks
-    const validQuotes = benchmarks.filter((b) => b.price != null);
+    const validQuotes = marketCards.filter((b) => b.price != null);
+    const marketStatus = computeMarketStatus(validQuotes.length, marketCards.length);
+
     const bullishCount = validQuotes.filter((b) => b.trend === 'Bullish').length;
     const bearishCount = validQuotes.filter((b) => b.trend === 'Bearish').length;
     const avgVol =
@@ -318,8 +490,70 @@ app.get('/api/dashboard/overview', requireAuth, async (req: AuthenticatedRequest
             ? 'Bearish'
             : 'Neutral';
 
+    // Real system notifications derived from user's actual risk/paper/market state
+    const notifications: DashboardNotificationItem[] = [];
+    const unprotectedOpen = (
+      db
+        .prepare(`SELECT COUNT(*) as c FROM sim_orders WHERE user_id = ? AND status = 'OPEN' AND stop_loss IS NULL`)
+        .get(userId) as { c: number }
+    ).c;
+    if (unprotectedOpen > 0) {
+      notifications.push({
+        id: 'unprotected-paper-pos',
+        severity: 'CRITICAL',
+        title: `${unprotectedOpen} Open Paper Position(s) Missing Stop-Loss`,
+        detail: 'Attach a protective Stop-Loss in Paper Trading to cap simulated drawdown.',
+        timestamp: new Date().toISOString(),
+        targetTab: 'paper',
+      });
+    }
+    if (latestRiskRow && latestRiskRow.overall_score >= 61) {
+      notifications.push({
+        id: `risk-${latestRiskRow.id}`,
+        severity: latestRiskRow.overall_score >= 81 ? 'CRITICAL' : 'WARNING',
+        title: `${latestRiskRow.risk_category} (${latestRiskRow.overall_score}/100) on ${latestRiskRow.symbol}`,
+        detail: 'Review preventive risk mitigation steps before opening live exposure.',
+        timestamp: latestRiskRow.created_at,
+        targetTab: 'risk',
+      });
+    }
+    const highVolCard = validQuotes.find((q) => (q.volatilityPct ?? 0) >= 2.0);
+    if (highVolCard) {
+      notifications.push({
+        id: `vol-${highVolCard.symbol}`,
+        severity: 'WARNING',
+        title: `Elevated Volatility on ${highVolCard.shortLabel || highVolCard.displayName}`,
+        detail: `14-period ATR is ${highVolCard.volatilityPct}% (${highVolCard.dataSource}).`,
+        timestamp: highVolCard.lastUpdated || new Date().toISOString(),
+        targetTab: 'market',
+      });
+    }
+    if (marketStatus.connectionStatus !== 'CONNECTED') {
+      notifications.push({
+        id: 'feed-degraded',
+        severity: 'WARNING',
+        title: `Market Data Feed ${marketStatus.connectionStatus}`,
+        detail: `${marketStatus.connectedFeeds} of ${marketStatus.totalFeeds} benchmark feeds responded.`,
+        timestamp: marketStatus.serverTimeIso,
+        targetTab: 'dashboard',
+      });
+    }
+    if (notifications.length === 0) {
+      notifications.push({
+        id: 'all-clear',
+        severity: 'INFO',
+        title: 'All Risk & Market Feeds Nominal',
+        detail: `${marketStatus.connectedFeeds}/${marketStatus.totalFeeds} live/delayed feeds active and no unprotected positions detected.`,
+        timestamp: marketStatus.serverTimeIso,
+        targetTab: 'dashboard',
+      });
+    }
+
     res.json({
-      benchmarks,
+      marketCards,
+      benchmarks: marketCards,
+      marketStatus,
+      notifications,
       marketPulse: {
         sentiment: overallSentiment,
         bullishCount,
@@ -335,6 +569,62 @@ app.get('/api/dashboard/overview', requireAuth, async (req: AuthenticatedRequest
     });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load dashboard overview.' });
+  }
+});
+
+app.get('/api/dashboard/analytics', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const rawSource = String(req.query.source ?? 'paper').toLowerCase();
+    const source: 'paper' | 'csv' | 'combined' =
+      rawSource === 'csv' ? 'csv' : rawSource === 'combined' ? 'combined' : 'paper';
+    const range = String(req.query.range ?? 'all').toLowerCase();
+    const fromDate = typeof req.query.from === 'string' ? req.query.from : undefined;
+    const toDate = typeof req.query.to === 'string' ? req.query.to : undefined;
+
+    const analytics = await buildUserDashboardAnalytics(req.user!.id, source, range, fromDate, toDate);
+    res.json(analytics);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to compute dashboard analytics.' });
+  }
+});
+
+app.post('/api/dashboard/insights', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const userId = req.user!.id;
+    const rawSource = String(req.body?.source ?? 'paper').toLowerCase();
+    const source: 'paper' | 'csv' | 'combined' =
+      rawSource === 'csv' ? 'csv' : rawSource === 'combined' ? 'combined' : 'paper';
+    const range = String(req.body?.range ?? 'all').toLowerCase();
+
+    const analytics = await buildUserDashboardAnalytics(userId, source, range);
+    const riskOverview = buildRiskAnalyticsOverview(userId, undefined, source);
+    const latestRisk = riskOverview.historicalRiskTrend[riskOverview.historicalRiskTrend.length - 1];
+    const highestVol = [...analytics.charts.marketVolatility].sort((a, b) => b.volatilityPct - a.volatilityPct)[0] || null;
+    const assets = analytics.charts.assetWisePerformance;
+    const bestAsset = assets.length > 0 ? assets[0] : null;
+    const worstAsset = assets.length > 0 ? assets[assets.length - 1] : null;
+
+    const result = await generateDashboardAiInsights({
+      sourceLabel: analytics.sourceLabel,
+      currency: analytics.currency,
+      totalTrades: analytics.summary.totalTrades,
+      winRatePct: analytics.summary.winRatePct,
+      netPnl: analytics.summary.netPnl,
+      avgProfit: analytics.summary.avgProfit,
+      avgLoss: analytics.summary.avgLoss,
+      profitFactor: analytics.summary.profitFactor,
+      maxDrawdown: analytics.summary.maxDrawdown,
+      openExposurePct: riskOverview.paperPortfolioRisk?.currentExposurePct ?? 0,
+      unprotectedPositionsCount: riskOverview.paperPortfolioRisk?.unprotectedPositionsCount ?? 0,
+      latestRiskScore: latestRisk?.score ?? null,
+      highestVolatilityAsset: highestVol ? { asset: highestVol.asset, volatilityPct: highestVol.volatilityPct } : null,
+      bestAsset: bestAsset ? { asset: bestAsset.asset, pnl: bestAsset.pnl, trades: bestAsset.trades } : null,
+      worstAsset: worstAsset ? { asset: worstAsset.asset, pnl: worstAsset.pnl, trades: worstAsset.trades } : null,
+    });
+
+    res.json({ ...result, sourceLabel: analytics.sourceLabel, generatedAt: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to generate dashboard insights.' });
   }
 });
 
@@ -416,6 +706,16 @@ app.get('/api/market/instruments', requireAuth, (req, res) => {
       item.category.toLowerCase().includes(q)
   );
   res.json({ instruments: filtered });
+});
+
+app.get('/api/market/watchlist', requireAuth, async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === '1';
+    const items = await fetchWatchlistQuotes(forceRefresh);
+    res.json({ items, lastSyncedAt: new Date().toISOString() });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Unable to load watchlist quotes.' });
+  }
 });
 
 app.get('/api/market/quote', requireAuth, async (req, res) => {
@@ -633,7 +933,7 @@ app.patch('/api/sim/sessions/:id/status', requireAuth, async (req: Authenticated
   }
 });
 
-app.post('/api/sim/sessions/:id/orders', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.post('/api/sim/sessions/:id/pretrade-risk', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const sessionId = Number(req.params.id);
     const symbol = String(req.body?.symbol ?? '').trim();
@@ -650,7 +950,7 @@ app.post('/api/sim/sessions/:id/orders', requireAuth, async (req: AuthenticatedR
       return;
     }
 
-    const result = await placeSimOrder(req.user!.id, sessionId, {
+    const check = await evaluatePreTradeSimRisk(req.user!.id, sessionId, {
       symbol,
       side,
       orderType,
@@ -659,12 +959,76 @@ app.post('/api/sim/sessions/:id/orders', requireAuth, async (req: AuthenticatedR
       stopLoss,
       takeProfit,
     });
+    res.json({ check });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Pre-trade risk evaluation failed.' });
+  }
+});
+
+app.get('/api/sim/sessions/:id/orders', requireAuth, (req: AuthenticatedRequest, res) => {
+  try {
+    const sessionId = Number(req.params.id);
+    if (!Number.isInteger(sessionId) || sessionId <= 0) {
+      res.status(400).json({ error: 'Invalid session ID.' });
+      return;
+    }
+    const status = typeof req.query.status === 'string' ? req.query.status : 'ALL';
+    const orders = listSimOrders(req.user!.id, sessionId, status);
+    res.json({ orders });
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to load orders.' });
+  }
+});
+
+app.get('/api/sim/sessions/:id/report', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const sessionId = Number(req.params.id);
+    if (!Number.isInteger(sessionId) || sessionId <= 0) {
+      res.status(400).json({ error: 'Invalid session ID.' });
+      return;
+    }
+    const report = await buildSimPerformanceReport(req.user!.id, sessionId);
+    res.json({ report });
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to build simulation report.' });
+  }
+});
+
+app.post('/api/sim/sessions/:id/orders', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const sessionId = Number(req.params.id);
+    const symbol = String(req.body?.symbol ?? '').trim();
+    const side = req.body?.side === 'SELL' ? 'SELL' : 'BUY';
+    const orderTypeRaw = String(req.body?.orderType ?? 'MARKET').toUpperCase();
+    const orderType = orderTypeRaw === 'LIMIT' ? 'LIMIT' : orderTypeRaw === 'STOP' ? 'STOP' : 'MARKET';
+    const quantity = Number(req.body?.quantity);
+    const entryPrice = req.body?.entryPrice != null && String(req.body.entryPrice).trim() !== '' ? Number(req.body.entryPrice) : null;
+    const stopLoss = req.body?.stopLoss != null && String(req.body.stopLoss).trim() !== '' ? Number(req.body.stopLoss) : null;
+    const takeProfit = req.body?.takeProfit != null && String(req.body.takeProfit).trim() !== '' ? Number(req.body.takeProfit) : null;
+    const clientOrderId = typeof req.body?.clientOrderId === 'string' ? req.body.clientOrderId : null;
+
+    if (!symbol) {
+      res.status(400).json({ error: 'Instrument symbol is required.' });
+      return;
+    }
+
+    const result = await placeSimOrder(req.user!.id, sessionId, {
+      symbol,
+      side,
+      orderType,
+      quantity,
+      entryPrice,
+      stopLoss,
+      takeProfit,
+      clientOrderId,
+    });
     const snapshot = await syncAndBuildSimSnapshot(req.user!.id, sessionId, { evaluateTriggers: false });
-    const message =
-      result.order.status === 'OPEN'
+    const message = result.deduplicated
+      ? `Order #${result.order.id} was already processed (duplicate submission prevented).`
+      : result.order.status === 'OPEN'
         ? `Simulated ${side} ${orderType} filled on ${result.order.displayName} @ ${result.order.entryPrice} (Qty ${result.order.quantity}).`
         : `Simulated ${side} ${orderType} order queued for ${result.order.displayName} @ ${result.order.entryPrice}.`;
-    res.status(201).json({ ...result, message, snapshot });
+    res.status(result.deduplicated ? 200 : 201).json({ ...result, message, snapshot });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Virtual order placement failed.' });
   }
@@ -811,7 +1175,10 @@ app.get('/api/risk/analytics', requireAuth, (req: AuthenticatedRequest, res) => 
   try {
     const rawDays = req.query.rangeDays ?? req.query.days;
     const days = rawDays ? Number(rawDays) : undefined;
-    const analytics = buildRiskAnalyticsOverview(req.user!.id, Number.isFinite(days) ? days : undefined);
+    const rawSource = String(req.query.source ?? 'paper').toLowerCase();
+    const source: 'csv' | 'paper' | 'combined' =
+      rawSource === 'csv' ? 'csv' : rawSource === 'combined' ? 'combined' : 'paper';
+    const analytics = buildRiskAnalyticsOverview(req.user!.id, Number.isFinite(days) ? days : undefined, source);
     res.json(analytics);
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to build risk analytics.' });

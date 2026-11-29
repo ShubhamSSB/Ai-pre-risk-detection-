@@ -527,3 +527,291 @@ Generate a structured JSON coaching report citing these exact numbers.`;
     };
   }
 }
+
+export async function generateDashboardAiInsights(params: {
+  sourceLabel: string;
+  currency: string;
+  totalTrades: number;
+  winRatePct: number;
+  netPnl: number;
+  avgProfit: number;
+  avgLoss: number;
+  profitFactor: number | null;
+  maxDrawdown: number;
+  openExposurePct: number;
+  unprotectedPositionsCount: number;
+  latestRiskScore: number | null;
+  highestVolatilityAsset: { asset: string; volatilityPct: number } | null;
+  worstAsset: { asset: string; pnl: number; trades: number } | null;
+  bestAsset: { asset: string; pnl: number; trades: number } | null;
+}): Promise<{
+  insights: Array<{
+    title: string;
+    category: 'Performance' | 'Risk' | 'Volatility' | 'Behaviour';
+    severity: 'POSITIVE' | 'INFO' | 'WARNING' | 'CRITICAL';
+    evidence: string;
+    recommendation: string;
+  }>;
+  aiGenerated: boolean;
+  aiError?: string;
+}> {
+  const deterministic: Array<{
+    title: string;
+    category: 'Performance' | 'Risk' | 'Volatility' | 'Behaviour';
+    severity: 'POSITIVE' | 'INFO' | 'WARNING' | 'CRITICAL';
+    evidence: string;
+    recommendation: string;
+  }> = [];
+
+  if (params.totalTrades === 0) {
+    deterministic.push({
+      title: 'No Verified Trading History Recorded Yet',
+      category: 'Performance',
+      severity: 'INFO',
+      evidence: `Active data view (${params.sourceLabel}) has 0 completed trades.`,
+      recommendation:
+        'Execute virtual practice trades in Paper Trading or upload your broker CSV statement to unlock personalized P&L, drawdown, and behavioral AI insights.',
+    });
+  } else {
+    if (params.avgLoss > 0 && params.avgProfit > 0 && params.avgLoss > params.avgProfit * 1.25) {
+      const ratio = (params.avgLoss / params.avgProfit).toFixed(2);
+      deterministic.push({
+        title: `Average Loss Exceeds Average Win (${ratio}x)`,
+        category: 'Risk',
+        severity: 'WARNING',
+        evidence: `Average loss is ${params.currency} ${params.avgLoss.toFixed(2)} vs average win ${params.currency} ${params.avgProfit.toFixed(2)} across ${params.totalTrades} trades.`,
+        recommendation:
+          'Tighten stop-loss discipline and target at least 1:1.5 to 1:2 risk-reward before entering new positions.',
+      });
+    } else if (params.netPnl > 0 && (params.profitFactor == null || params.profitFactor >= 1.3)) {
+      deterministic.push({
+        title: 'Positive Risk-Adjusted Expectancy',
+        category: 'Performance',
+        severity: 'POSITIVE',
+        evidence: `Net P&L ${params.currency} +${params.netPnl.toFixed(2)} with ${params.winRatePct}% win rate${params.profitFactor != null ? ` and Profit Factor ${params.profitFactor}` : ''}.`,
+        recommendation:
+          'Maintain consistent position sizing and avoid increasing leverage after winning streaks.',
+      });
+    } else {
+      deterministic.push({
+        title: 'Negative Net P&L Requiring Drawdown Review',
+        category: 'Performance',
+        severity: 'WARNING',
+        evidence: `Net P&L is ${params.currency} ${params.netPnl.toFixed(2)} with max drawdown ${params.currency} ${params.maxDrawdown.toFixed(2)} (${params.winRatePct}% win rate).`,
+        recommendation:
+          'Reduce position sizes by 30%–50% until win-rate stability and positive profit factor recover.',
+      });
+    }
+
+    if (params.worstAsset && params.worstAsset.pnl < 0) {
+      deterministic.push({
+        title: `Loss Concentration in ${params.worstAsset.asset}`,
+        category: 'Behaviour',
+        severity: 'WARNING',
+        evidence: `${params.worstAsset.asset} accounts for ${params.currency} ${params.worstAsset.pnl.toFixed(2)} across ${params.worstAsset.trades} trade(s).`,
+        recommendation: `Pause trading ${params.worstAsset.asset} temporarily or audit entry/stop-loss timing on this instrument.`,
+      });
+    }
+  }
+
+  if (params.unprotectedPositionsCount > 0) {
+    deterministic.push({
+      title: `${params.unprotectedPositionsCount} Open Position(s) Missing Stop-Loss`,
+      category: 'Risk',
+      severity: 'CRITICAL',
+      evidence: `${params.unprotectedPositionsCount} open paper trade(s) have no Stop-Loss configured while total exposure is ${params.openExposurePct.toFixed(1)}%.`,
+      recommendation:
+        'Attach explicit Stop-Loss levels to every open position immediately to cap worst-case drawdown.',
+    });
+  } else if (params.openExposurePct > 50) {
+    deterministic.push({
+      title: `Elevated Capital Exposure (${params.openExposurePct.toFixed(1)}%)`,
+      category: 'Risk',
+      severity: 'WARNING',
+      evidence: `${params.openExposurePct.toFixed(1)}% of virtual account equity is currently deployed across open positions.`,
+      recommendation: 'Keep total simultaneous capital exposure below 40%–50% to preserve drawdown buffer.',
+    });
+  }
+
+  if (params.highestVolatilityAsset && params.highestVolatilityAsset.volatilityPct >= 1.5) {
+    deterministic.push({
+      title: `High Market Volatility on ${params.highestVolatilityAsset.asset}`,
+      category: 'Volatility',
+      severity: 'WARNING',
+      evidence: `Live 14-period ATR volatility on ${params.highestVolatilityAsset.asset} is ${params.highestVolatilityAsset.volatilityPct.toFixed(2)}%.`,
+      recommendation:
+        'Widen stop-loss distance proportionally to ATR and scale down trade quantity during high-volatility sessions.',
+    });
+  }
+
+  if (params.latestRiskScore != null && params.latestRiskScore >= 61) {
+    deterministic.push({
+      title: `Recent Risk Audit Scored ${params.latestRiskScore}/100`,
+      category: 'Risk',
+      severity: params.latestRiskScore >= 81 ? 'CRITICAL' : 'WARNING',
+      evidence: `Your most recent pre-trade risk audit flagged elevated exposure (${params.latestRiskScore}/100).`,
+      recommendation:
+        'Re-run the Risk Detection engine with smaller size or tighter stop-loss before confirming trades.',
+    });
+  }
+
+  try {
+    const ai = getGeminiClient();
+    const prompt = `You are a quantitative trading intelligence coach generating 4 concise, data-grounded dashboard insights for a retail trader.
+Cite ONLY these verified numbers — never invent figures:
+- Data Source: ${params.sourceLabel} (Currency: ${params.currency})
+- Total Trades: ${params.totalTrades} | Win Rate: ${params.winRatePct}% | Net P&L: ${params.netPnl}
+- Avg Profit: ${params.avgProfit} | Avg Loss: ${params.avgLoss} | Profit Factor: ${params.profitFactor ?? 'N/A'} | Max Drawdown: ${params.maxDrawdown}
+- Open Paper Exposure: ${params.openExposurePct}% | Positions Without Stop-Loss: ${params.unprotectedPositionsCount}
+- Latest Risk Score: ${params.latestRiskScore ?? 'None'}
+- Highest Live Volatility Asset: ${params.highestVolatilityAsset ? `${params.highestVolatilityAsset.asset} (${params.highestVolatilityAsset.volatilityPct}% ATR)` : 'N/A'}
+- Best Asset: ${params.bestAsset ? `${params.bestAsset.asset} (${params.bestAsset.pnl})` : 'N/A'}
+- Worst Asset: ${params.worstAsset ? `${params.worstAsset.asset} (${params.worstAsset.pnl})` : 'N/A'}
+
+Return JSON with an array "insights" of 3 to 4 actionable insight objects.`;
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            insights: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  category: { type: Type.STRING, enum: ['Performance', 'Risk', 'Volatility', 'Behaviour'] },
+                  severity: { type: Type.STRING, enum: ['POSITIVE', 'INFO', 'WARNING', 'CRITICAL'] },
+                  evidence: { type: Type.STRING },
+                  recommendation: { type: Type.STRING },
+                },
+                required: ['title', 'category', 'severity', 'evidence', 'recommendation'],
+              },
+            },
+          },
+          required: ['insights'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim()) as {
+      insights?: Array<{
+        title: string;
+        category: 'Performance' | 'Risk' | 'Volatility' | 'Behaviour';
+        severity: 'POSITIVE' | 'INFO' | 'WARNING' | 'CRITICAL';
+        evidence: string;
+        recommendation: string;
+      }>;
+    };
+
+    if (Array.isArray(parsed.insights) && parsed.insights.length > 0) {
+      return { insights: parsed.insights.slice(0, 5), aiGenerated: true };
+    }
+    return { insights: deterministic.slice(0, 5), aiGenerated: false };
+  } catch (err) {
+    return {
+      insights: deterministic.slice(0, 5),
+      aiGenerated: false,
+      aiError: err instanceof Error ? err.message : 'AI insights fallback active',
+    };
+  }
+}
+
+export async function generateSimReportAiRecommendations(params: {
+  sessionName: string;
+  currency: string;
+  initialBalance: number;
+  finalEquity: number;
+  netPnl: number;
+  returnPct: number;
+  totalTrades: number;
+  winRatePct: number;
+  profitFactor: number | null;
+  maxDrawdown: number;
+  avgWin: number;
+  avgLoss: number;
+  stopLossCoveragePct: number;
+  currentExposurePct: number;
+  bestTradeLabel: string;
+  worstTradeLabel: string;
+}): Promise<{ aiSummary: string; aiRecommendations: string[]; aiError?: string }> {
+  const fallbackSummary =
+    params.totalTrades === 0
+      ? `Simulation "${params.sessionName}" currently holds ${params.currency} ${params.finalEquity.toFixed(2)} virtual equity with 0 closed trades. Execute and close simulated trades to build full expectancy metrics.`
+      : `Across ${params.totalTrades} simulated trades in "${params.sessionName}", net P&L is ${params.currency} ${params.netPnl.toFixed(2)} (${params.returnPct >= 0 ? '+' : ''}${params.returnPct}%), with a ${params.winRatePct}% win rate, average win ${params.avgWin.toFixed(2)}, average loss ${params.avgLoss.toFixed(2)}, and max drawdown ${params.maxDrawdown.toFixed(2)}.`;
+
+  const fallbackRecs: string[] = [];
+  if (params.stopLossCoveragePct < 100 && params.totalTrades > 0) {
+    fallbackRecs.push(
+      `Only ${params.stopLossCoveragePct}% of positions had Stop-Loss protection. Attach a hard Stop-Loss on 100% of simulated trades.`
+    );
+  }
+  if (params.avgLoss > params.avgWin && params.avgWin > 0) {
+    fallbackRecs.push(
+      `Average loss (${params.avgLoss.toFixed(2)}) exceeds average win (${params.avgWin.toFixed(2)}). Enforce at least a 1:1.5 risk-to-reward target before entry.`
+    );
+  }
+  if (params.currentExposurePct > 50) {
+    fallbackRecs.push(
+      `Active capital exposure (${params.currentExposurePct.toFixed(1)}%) is elevated. Cap deployed virtual capital below 40% to reduce drawdown risk.`
+    );
+  }
+  if (fallbackRecs.length < 3) {
+    fallbackRecs.push(
+      'Limit per-trade risk to 1%–2% of virtual equity and review asset-wise P&L before repeating losing setups.',
+      'Use Limit orders near technical support/resistance instead of chasing extended market candles.'
+    );
+  }
+
+  try {
+    const ai = getGeminiClient();
+    const prompt = `You are a trading performance coach reviewing a retail trader's Paper Trading simulation report.
+Base every statement strictly on these verified simulation figures:
+- Session: ${params.sessionName} (${params.currency})
+- Initial Balance: ${params.initialBalance} | Final Equity: ${params.finalEquity} | Net P&L: ${params.netPnl} (${params.returnPct}%)
+- Closed Trades: ${params.totalTrades} | Win Rate: ${params.winRatePct}% | Profit Factor: ${params.profitFactor ?? 'N/A'}
+- Avg Win: ${params.avgWin} | Avg Loss: ${params.avgLoss} | Max Drawdown: ${params.maxDrawdown}
+- Stop-Loss Coverage: ${params.stopLossCoveragePct}% | Current Exposure: ${params.currentExposurePct}%
+- Best Trade: ${params.bestTradeLabel} | Worst Trade: ${params.worstTradeLabel}
+
+Return JSON with a 2-3 sentence "aiSummary" and 4 specific "aiRecommendations" strings.`;
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            aiSummary: { type: Type.STRING },
+            aiRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ['aiSummary', 'aiRecommendations'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim()) as {
+      aiSummary?: string;
+      aiRecommendations?: string[];
+    };
+    return {
+      aiSummary: parsed.aiSummary || fallbackSummary,
+      aiRecommendations:
+        Array.isArray(parsed.aiRecommendations) && parsed.aiRecommendations.length > 0
+          ? parsed.aiRecommendations.slice(0, 6)
+          : fallbackRecs,
+    };
+  } catch (err) {
+    return {
+      aiSummary: fallbackSummary,
+      aiRecommendations: fallbackRecs,
+      aiError: err instanceof Error ? err.message : 'AI coaching unavailable',
+    };
+  }
+}

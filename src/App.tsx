@@ -10,7 +10,9 @@ import { DashboardView } from './components/DashboardView';
 import { MarketAnalysisView } from './components/MarketAnalysisView';
 import { RiskDetectionView } from './components/RiskDetectionView';
 import { CsvAnalysisView } from './components/CsvAnalysisView';
+import { PaperTradingView } from './components/PaperTradingView';
 import { HistoryView } from './components/HistoryView';
+import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { apiRequest, setAuthToken } from './utils/api';
 import type {
@@ -21,7 +23,7 @@ import type {
   RiskAssessmentReport,
 } from './types';
 
-const VALID_TABS: ActiveTab[] = ['dashboard', 'market', 'risk', 'csv', 'history', 'settings'];
+const VALID_TABS: ActiveTab[] = ['dashboard', 'market', 'risk', 'csv', 'paper', 'history', 'reports', 'settings'];
 
 function getTabFromHash(): ActiveTab {
   const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
@@ -182,7 +184,7 @@ export default function App() {
     <Layout
       user={user}
       activeTab={activeTab}
-      onSelectTab={navigateTo}
+      onNavigate={navigateTo}
       onLogout={handleLogout}
       theme={theme}
       onToggleTheme={handleToggleTheme}
@@ -217,7 +219,13 @@ export default function App() {
 
       {activeTab === 'csv' && <CsvAnalysisView initialReport={openedCsvReport} />}
 
+      {activeTab === 'paper' && <PaperTradingView user={user} />}
+
       {activeTab === 'history' && <HistoryView onOpenReport={handleOpenSavedReport} />}
+
+      {activeTab === 'reports' && (
+        <ReportsView onOpenSavedReport={handleOpenSavedReport} onNavigate={navigateTo} />
+      )}
 
       {activeTab === 'settings' && (
         <SettingsView

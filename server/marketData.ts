@@ -29,12 +29,24 @@ export const INSTRUMENT_CATALOG: InstrumentOption[] = [
   { symbol: '^NSEI', displayName: 'NIFTY 50', assetGroup: 'Stocks', category: 'Indian Index', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
   { symbol: '^NSEBANK', displayName: 'BANK NIFTY', assetGroup: 'Stocks', category: 'Indian Index', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
   { symbol: '^BSESN', displayName: 'SENSEX', assetGroup: 'Stocks', category: 'Indian Index', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'BSE' },
-  { symbol: 'RELIANCE.NS', displayName: 'RELIANCE (NSE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
-  { symbol: 'TCS.NS', displayName: 'TCS (NSE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
-  { symbol: 'INFY.NS', displayName: 'INFY (NSE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
-  { symbol: 'HDFCBANK.NS', displayName: 'HDFCBANK (NSE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
-  { symbol: 'ICICIBANK.NS', displayName: 'ICICIBANK (NSE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
-  { symbol: 'SBIN.NS', displayName: 'SBIN (NSE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'RELIANCE.NS', displayName: 'Reliance Industries (RELIANCE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'TCS.NS', displayName: 'Tata Consultancy Services (TCS)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'INFY.NS', displayName: 'Infosys (INFY)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'HDFCBANK.NS', displayName: 'HDFC Bank (HDFCBANK)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'ICICIBANK.NS', displayName: 'ICICI Bank (ICICIBANK)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'SBIN.NS', displayName: 'State Bank of India (SBIN)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'ITC.NS', displayName: 'ITC Limited (ITC)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'LT.NS', displayName: 'Larsen & Toubro (LT)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'WIPRO.NS', displayName: 'Wipro (WIPRO)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'TATAMOTORS.NS', displayName: 'Tata Motors (TATAMOTORS)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'BAJFINANCE.NS', displayName: 'Bajaj Finance (BAJFINANCE)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'MARUTI.NS', displayName: 'Maruti Suzuki (MARUTI)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'BHARTIARTL.NS', displayName: 'Bharti Airtel (BHARTIARTL)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'SUNPHARMA.NS', displayName: 'Sun Pharma (SUNPHARMA)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'AXISBANK.NS', displayName: 'Axis Bank (AXISBANK)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'HCLTECH.NS', displayName: 'HCL Technologies (HCLTECH)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'KOTAKBANK.NS', displayName: 'Kotak Mahindra Bank (KOTAKBANK)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
+  { symbol: 'TITAN.NS', displayName: 'Titan Company (TITAN)', assetGroup: 'Stocks', category: 'NSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'NSE' },
   { symbol: 'RELIANCE.BO', displayName: 'RELIANCE (BSE)', assetGroup: 'Stocks', category: 'BSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'BSE' },
   { symbol: 'TCS.BO', displayName: 'TCS (BSE)', assetGroup: 'Stocks', category: 'BSE Stock', quoteCurrency: 'INR', pipSize: 0.05, exchange: 'BSE' },
 
@@ -88,6 +100,18 @@ export function normalizeSymbol(input: string): string {
   if (cleaned === 'HDFCBANK') return 'HDFCBANK.NS';
   if (cleaned === 'ICICIBANK') return 'ICICIBANK.NS';
   if (cleaned === 'SBIN') return 'SBIN.NS';
+  if (cleaned === 'ITC') return 'ITC.NS';
+  if (cleaned === 'LT') return 'LT.NS';
+  if (cleaned === 'WIPRO') return 'WIPRO.NS';
+  if (cleaned === 'TATAMOTORS') return 'TATAMOTORS.NS';
+  if (cleaned === 'BAJFINANCE') return 'BAJFINANCE.NS';
+  if (cleaned === 'MARUTI') return 'MARUTI.NS';
+  if (cleaned === 'BHARTIARTL' || cleaned === 'AIRTEL') return 'BHARTIARTL.NS';
+  if (cleaned === 'SUNPHARMA') return 'SUNPHARMA.NS';
+  if (cleaned === 'AXISBANK') return 'AXISBANK.NS';
+  if (cleaned === 'HCLTECH') return 'HCLTECH.NS';
+  if (cleaned === 'KOTAKBANK') return 'KOTAKBANK.NS';
+  if (cleaned === 'TITAN') return 'TITAN.NS';
   return cleaned;
 }
 
@@ -1062,62 +1086,225 @@ export async function fetchChartBundle(symbol: string, timeframe = '1d'): Promis
 export interface BenchmarkQuote {
   symbol: string;
   displayName: string;
+  shortLabel?: string;
   assetGroup: AssetGroup;
   category: string;
   quoteCurrency: string;
+  exchange: string;
   price: number | null;
   change: number | null;
   changePercent: number | null;
   volatilityPct: number | null;
   trend: 'Bullish' | 'Bearish' | 'Neutral' | 'Unavailable';
+  sparkline: number[];
   dataSource: string;
   dataStatus: string;
+  feedType: 'LIVE' | 'DELAYED' | 'HISTORICAL';
   lastUpdated: string | null;
   error?: string;
 }
 
-export async function fetchDashboardBenchmarks(): Promise<BenchmarkQuote[]> {
-  const symbols = ['EURUSD=X', 'GBPUSD=X', 'USDINR=X', 'GC=F', 'BTC-USD', '^NSEI', '^BSESN'];
+export function computeMarketStatus(connectedFeeds: number, totalFeeds: number) {
+  const now = new Date();
+  const utcDay = now.getUTCDay(); // 0 Sun .. 6 Sat
+  const utcHour = now.getUTCHours();
+  const utcMin = now.getUTCMinutes();
+
+  // IST = UTC + 5h30m (330 min)
+  const istDate = new Date(now.getTime() + 330 * 60 * 1000);
+  const istDay = istDate.getUTCDay();
+  const istMinutes = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+  const indianOpen = istDay >= 1 && istDay <= 5 && istMinutes >= 9 * 60 + 15 && istMinutes <= 15 * 60 + 30;
+
+  // Global FX / COMEX Gold: Sun 22:00 UTC through Fri 22:00 UTC
+  const utcTotalMin = utcHour * 60 + utcMin;
+  const globalGoldFxOpen =
+    (utcDay === 0 && utcTotalMin >= 22 * 60) ||
+    (utcDay >= 1 && utcDay <= 4) ||
+    (utcDay === 5 && utcTotalMin < 22 * 60);
+
+  const connectionStatus: 'CONNECTED' | 'DEGRADED' | 'DISCONNECTED' =
+    totalFeeds === 0 || connectedFeeds === 0
+      ? 'DISCONNECTED'
+      : connectedFeeds < totalFeeds
+        ? 'DEGRADED'
+        : 'CONNECTED';
+
+  return {
+    indianEquities: indianOpen ? ('OPEN' as const) : ('CLOSED' as const),
+    indianEquitiesNote: indianOpen ? 'NSE/BSE Live Session (09:15–15:30 IST)' : 'NSE/BSE Closed (Opens 09:15 IST Mon–Fri)',
+    globalGoldFx: globalGoldFxOpen ? ('OPEN' as const) : ('CLOSED' as const),
+    globalGoldFxNote: globalGoldFxOpen ? 'COMEX Gold & FX Active' : 'Weekend Close (Reopens Sun 22:00 UTC)',
+    crypto: 'OPEN' as const,
+    cryptoNote: '24/7 Live Crypto Spot Markets',
+    overallStatus: indianOpen && globalGoldFxOpen ? ('OPEN' as const) : ('PARTIAL' as const),
+    connectionStatus,
+    connectedFeeds,
+    totalFeeds,
+    serverTimeIso: now.toISOString(),
+  };
+}
+
+let cachedMarketCards: { at: number; data: BenchmarkQuote[] } | null = null;
+const MARKET_CARD_DEFS: Array<{ symbol: string; shortLabel: string }> = [
+  { symbol: '^NSEI', shortLabel: 'NIFTY 50' },
+  { symbol: '^NSEBANK', shortLabel: 'BANK NIFTY' },
+  { symbol: '^BSESN', shortLabel: 'SENSEX' },
+  { symbol: 'GC=F', shortLabel: 'Gold (XAU/USD)' },
+  { symbol: 'BTC-USD', shortLabel: 'Bitcoin (BTC/USD)' },
+  { symbol: 'ETH-USD', shortLabel: 'Ethereum (ETH/USD)' },
+];
+
+export async function fetchDashboardMarketCards(forceRefresh = false): Promise<BenchmarkQuote[]> {
+  if (!forceRefresh && cachedMarketCards && Date.now() - cachedMarketCards.at < 20000) {
+    return cachedMarketCards.data;
+  }
+
   const results = await Promise.all(
-    symbols.map(async (sym): Promise<BenchmarkQuote> => {
+    MARKET_CARD_DEFS.map(async ({ symbol: sym, shortLabel }): Promise<BenchmarkQuote> => {
       const info = findInstrument(sym);
       try {
         const raw = await fetchMarketData(sym, '1d');
-        const { technical } = computeTechnicalAndFlow(raw);
+        const { technical, candles } = computeTechnicalAndFlow(raw);
+        const sparkline = candles.slice(-24).map((c) => c.close);
         return {
           symbol: raw.symbol,
-          displayName: raw.displayName,
+          displayName: shortLabel,
+          shortLabel,
           assetGroup: raw.assetGroup,
           category: info.category,
           quoteCurrency: raw.quoteCurrency,
+          exchange: raw.exchange,
           price: technical.currentPrice,
           change: technical.priceChange,
           changePercent: technical.priceChangePercent,
           volatilityPct: technical.atrPct,
           trend: technical.trendDirection,
+          sparkline,
           dataSource: raw.dataSource,
           dataStatus: raw.dataStatus,
+          feedType: raw.feedType,
           lastUpdated: raw.lastUpdated,
         };
       } catch (err) {
         return {
           symbol: info.symbol,
-          displayName: info.displayName,
+          displayName: shortLabel,
+          shortLabel,
           assetGroup: info.assetGroup,
           category: info.category,
           quoteCurrency: info.quoteCurrency,
+          exchange: info.exchange,
           price: null,
           change: null,
           changePercent: null,
           volatilityPct: null,
           trend: 'Unavailable',
+          sparkline: [],
           dataSource: 'Public Market Feed',
           dataStatus: 'Feed Temporarily Unavailable',
+          feedType: 'DELAYED',
           lastUpdated: null,
           error: err instanceof Error ? err.message : 'Unable to fetch quote',
         };
       }
     })
   );
+
+  cachedMarketCards = { at: Date.now(), data: results };
   return results;
+}
+
+export async function fetchDashboardBenchmarks(): Promise<BenchmarkQuote[]> {
+  return fetchDashboardMarketCards();
+}
+
+const WATCHLIST_SYMBOLS = [
+  // Stocks & Indices
+  '^NSEI',
+  '^NSEBANK',
+  '^BSESN',
+  'RELIANCE.NS',
+  'TCS.NS',
+  'INFY.NS',
+  'HDFCBANK.NS',
+  'ICICIBANK.NS',
+  'SBIN.NS',
+  // Gold
+  'GC=F',
+  'GLD',
+  'GOLDBEES.NS',
+  'PAXG-USD',
+  // Crypto
+  'BTC-USD',
+  'ETH-USD',
+  'SOL-USD',
+  'XRP-USD',
+  'BNB-USD',
+  'DOGE-USD',
+  // Forex Majors
+  'EURUSD=X',
+  'GBPUSD=X',
+  'USDJPY=X',
+  'USDINR=X',
+];
+
+let cachedWatchlist: {
+  at: number;
+  items: Array<{
+    symbol: string;
+    displayName: string;
+    assetGroup: AssetGroup;
+    category: string;
+    quoteCurrency: string;
+    exchange: string;
+    price: number | null;
+    changePercent: number | null;
+    feedType: 'LIVE' | 'DELAYED' | 'HISTORICAL';
+    lastUpdated: string | null;
+  }>;
+} | null = null;
+
+export async function fetchWatchlistQuotes(forceRefresh = false) {
+  if (!forceRefresh && cachedWatchlist && Date.now() - cachedWatchlist.at < 25000) {
+    return cachedWatchlist.items;
+  }
+
+  const items = await Promise.all(
+    WATCHLIST_SYMBOLS.map(async (sym) => {
+      const info = findInstrument(sym);
+      try {
+        const raw = await fetchMarketData(sym, '1d');
+        const { technical } = computeTechnicalAndFlow(raw);
+        return {
+          symbol: raw.symbol,
+          displayName: info.displayName,
+          assetGroup: raw.assetGroup,
+          category: info.category,
+          quoteCurrency: raw.quoteCurrency,
+          exchange: raw.exchange,
+          price: technical.currentPrice,
+          changePercent: technical.priceChangePercent,
+          feedType: raw.feedType,
+          lastUpdated: raw.lastUpdated,
+        };
+      } catch {
+        return {
+          symbol: info.symbol,
+          displayName: info.displayName,
+          assetGroup: info.assetGroup,
+          category: info.category,
+          quoteCurrency: info.quoteCurrency,
+          exchange: info.exchange,
+          price: null,
+          changePercent: null,
+          feedType: 'DELAYED' as const,
+          lastUpdated: null,
+        };
+      }
+    })
+  );
+
+  cachedWatchlist = { at: Date.now(), items };
+  return items;
 }

@@ -3,6 +3,7 @@ import {
   createChart,
   CandlestickSeries,
   LineSeries,
+  AreaSeries,
   HistogramSeries,
   createSeriesMarkers,
   LineStyle,
@@ -109,6 +110,7 @@ export const LiveCandlestickChart: React.FC<LiveCandlestickChartProps> = ({
   const mainChartRef = useRef<IChartApi | null>(null);
 
   const [viewMode, setViewMode] = useState<'normal' | 'risk'>(defaultViewMode);
+  const [chartStyle, setChartStyle] = useState<'candlestick' | 'line' | 'area'>('candlestick');
   const [selectedHighlight, setSelectedHighlight] = useState<RiskChartHighlight | null>(null);
   const [hoveredCandle, setHoveredCandle] = useState<CandlePoint | null>(null);
   const [isDark, setIsDark] = useState<boolean>(() =>
@@ -213,23 +215,43 @@ export const LiveCandlestickChart: React.FC<LiveCandlestickChartProps> = ({
 
     mainChartRef.current = chart;
 
-    const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#10B981',
-      downColor: '#EF4444',
-      borderVisible: false,
-      wickUpColor: '#10B981',
-      wickDownColor: '#EF4444',
-    });
-
-    candleSeries.setData(
-      candles.map((c) => ({
-        time: c.timeSec as UTCTimestamp,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-      }))
-    );
+    let primarySeries: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | ISeriesApi<'Area'>;
+    if (chartStyle === 'line') {
+      const s = chart.addSeries(LineSeries, {
+        color: '#0EA5E9',
+        lineWidth: 2,
+      });
+      s.setData(candles.map((c) => ({ time: c.timeSec as UTCTimestamp, value: c.close })));
+      primarySeries = s;
+    } else if (chartStyle === 'area') {
+      const s = chart.addSeries(AreaSeries, {
+        lineColor: '#0EA5E9',
+        topColor: 'rgba(14, 165, 233, 0.34)',
+        bottomColor: 'rgba(14, 165, 233, 0.02)',
+        lineWidth: 2,
+      });
+      s.setData(candles.map((c) => ({ time: c.timeSec as UTCTimestamp, value: c.close })));
+      primarySeries = s;
+    } else {
+      const s = chart.addSeries(CandlestickSeries, {
+        upColor: '#10B981',
+        downColor: '#EF4444',
+        borderVisible: false,
+        wickUpColor: '#10B981',
+        wickDownColor: '#EF4444',
+      });
+      s.setData(
+        candles.map((c) => ({
+          time: c.timeSec as UTCTimestamp,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+        }))
+      );
+      primarySeries = s;
+    }
+    const candleSeries = primarySeries;
 
     // Volume histogram overlay on bottom scale
     if (indicators.volume && chartData?.technical.volumeAvailable) {
@@ -565,7 +587,7 @@ export const LiveCandlestickChart: React.FC<LiveCandlestickChartProps> = ({
       macdChart?.remove();
       mainChartRef.current = null;
     };
-  }, [candles, chartData, isDark, indicators, viewMode, timeframe, tradeOverlay, signalMarkers, extraRiskLines, height, candleByTime]);
+  }, [candles, chartData, isDark, indicators, viewMode, chartStyle, timeframe, tradeOverlay, signalMarkers, extraRiskLines, height, candleByTime]);
 
   const handleZoom = (factor: number) => {
     const chart = mainChartRef.current;
@@ -634,12 +656,36 @@ export const LiveCandlestickChart: React.FC<LiveCandlestickChartProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Chart Style Switcher: Candlestick / Line / Area */}
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900">
+            {(
+              [
+                { id: 'candlestick', label: 'Candles' },
+                { id: 'line', label: 'Line' },
+                { id: 'area', label: 'Area' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setChartStyle(opt.id)}
+                className={`px-2 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                  chartStyle === opt.id
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           {/* Normal Chart vs Risk-Analysis Chart View Toggle */}
           <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900">
             <button
               type="button"
               onClick={() => setViewMode('normal')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'normal'
                   ? 'bg-slate-900 dark:bg-sky-600 text-white'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -651,14 +697,14 @@ export const LiveCandlestickChart: React.FC<LiveCandlestickChartProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('risk')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'risk'
                   ? 'bg-orange-600 text-white'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              Risk-Analysis View
+              Risk View
             </button>
           </div>
 

@@ -151,6 +151,18 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS sim_pnl_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    equity REAL NOT NULL,
+    realized_pnl REAL NOT NULL,
+    unrealized_pnl REAL NOT NULL,
+    recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (session_id) REFERENCES sim_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
   CREATE INDEX IF NOT EXISTS idx_market_user_created ON market_analyses(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_risk_user_created ON risk_assessments(user_id, created_at DESC);
@@ -158,7 +170,29 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_sim_sessions_user ON sim_sessions(user_id, updated_at DESC);
   CREATE INDEX IF NOT EXISTS idx_sim_orders_session ON sim_orders(session_id, status);
   CREATE INDEX IF NOT EXISTS idx_sim_trades_session ON sim_trades(session_id, closed_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_sim_pnl_snapshots_session ON sim_pnl_snapshots(session_id, recorded_at DESC);
 `);
+
+// Safe additive schema migrations for pre-existing SQLite databases
+
+const simOrderCols = new Set(
+  (db.prepare(`PRAGMA table_info(sim_orders)`).all() as Array<{ name: string }>).map((c) => c.name)
+);
+if (!simOrderCols.has('client_order_id')) {
+  db.exec(`ALTER TABLE sim_orders ADD COLUMN client_order_id TEXT`);
+}
+if (!simOrderCols.has('execution_price')) {
+  db.exec(`ALTER TABLE sim_orders ADD COLUMN execution_price REAL`);
+}
+if (!simOrderCols.has('fees')) {
+  db.exec(`ALTER TABLE sim_orders ADD COLUMN fees REAL NOT NULL DEFAULT 0`);
+}
+if (!simOrderCols.has('rejection_reason')) {
+  db.exec(`ALTER TABLE sim_orders ADD COLUMN rejection_reason TEXT`);
+}
+db.exec(
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_sim_orders_client_id ON sim_orders(session_id, client_order_id) WHERE client_order_id IS NOT NULL`
+);
 
 export interface UserRow {
   id: number;

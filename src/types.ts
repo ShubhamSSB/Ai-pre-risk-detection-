@@ -28,14 +28,17 @@ export interface InstrumentOption {
 export interface BenchmarkQuote {
   symbol: string;
   displayName: string;
+  shortLabel?: string;
   assetGroup?: AssetGroup;
   category: string;
   quoteCurrency?: string;
+  exchange?: string;
   price: number | null;
   change: number | null;
   changePercent: number | null;
   volatilityPct: number | null;
   trend: 'Bullish' | 'Bearish' | 'Neutral' | 'Unavailable';
+  sparkline?: number[];
   dataSource: string;
   dataStatus: string;
   feedType?: 'LIVE' | 'DELAYED' | 'HISTORICAL';
@@ -43,8 +46,42 @@ export interface BenchmarkQuote {
   error?: string;
 }
 
+export interface MarketStatusSummary {
+  indianEquities: 'OPEN' | 'CLOSED';
+  indianEquitiesNote: string;
+  globalGoldFx: 'OPEN' | 'CLOSED';
+  globalGoldFxNote: string;
+  crypto: 'OPEN';
+  cryptoNote: string;
+  overallStatus: 'OPEN' | 'PARTIAL' | 'CLOSED';
+  connectionStatus: 'CONNECTED' | 'DEGRADED' | 'DISCONNECTED';
+  connectedFeeds: number;
+  totalFeeds: number;
+  serverTimeIso: string;
+}
+
+export interface DashboardNotificationItem {
+  id: string;
+  severity: 'INFO' | 'WARNING' | 'CRITICAL';
+  title: string;
+  detail: string;
+  timestamp: string;
+  targetTab: ActiveTab;
+}
+
+export interface DashboardAiInsight {
+  title: string;
+  category: 'Performance' | 'Risk' | 'Volatility' | 'Behaviour';
+  severity: 'POSITIVE' | 'INFO' | 'WARNING' | 'CRITICAL';
+  evidence: string;
+  recommendation: string;
+}
+
 export interface DashboardOverview {
+  marketCards: BenchmarkQuote[];
   benchmarks: BenchmarkQuote[];
+  marketStatus: MarketStatusSummary;
+  notifications: DashboardNotificationItem[];
   marketPulse: {
     sentiment: string;
     bullishCount: number;
@@ -84,7 +121,56 @@ export interface DashboardOverview {
     marketCount: number;
     riskCount: number;
     csvCount: number;
+    paperTradesCount: number;
   };
+}
+
+export interface DashboardAnalyticsResponse {
+  source: 'paper' | 'csv' | 'combined';
+  sourceLabel: string;
+  currency: string;
+  range: string;
+  hasPaperTrades: boolean;
+  hasCsvTrades: boolean;
+  summary: {
+    totalTrades: number;
+    winningTrades: number;
+    losingTrades: number;
+    breakevenTrades: number;
+    winRatePct: number;
+    totalProfit: number;
+    totalLoss: number;
+    netPnl: number;
+    avgProfit: number;
+    avgLoss: number;
+    profitFactor: number | null;
+    maxDrawdown: number;
+    startingCapital: number;
+    currentEquity: number;
+  };
+  charts: {
+    cumulativePnl: Array<{ date: string; label: string; cumulativePnl: number; equity: number; drawdown: number }>;
+    dailyPnl: Array<{ date: string; pnl: number; trades: number }>;
+    monthlyPnl: Array<{ month: string; pnl: number; trades: number }>;
+    winVsLossDonut: Array<{ name: string; value: number }>;
+    assetWisePerformance: Array<{ asset: string; pnl: number; trades: number; winRate: number }>;
+    riskScoreHistory: Array<{ id: number; date: string; label: string; score: number; category: string; symbol: string }>;
+    marketVolatility: Array<{ asset: string; volatilityPct: number; changePercent: number }>;
+    tradingActivity: Array<{ date: string; trades: number; netPnl: number }>;
+  };
+}
+
+export interface WatchlistQuoteItem {
+  symbol: string;
+  displayName: string;
+  assetGroup: AssetGroup;
+  category: string;
+  quoteCurrency: string;
+  exchange: string;
+  price: number | null;
+  changePercent: number | null;
+  feedType: 'LIVE' | 'DELAYED' | 'HISTORICAL';
+  lastUpdated: string | null;
 }
 
 export interface CandlePoint {
@@ -338,7 +424,25 @@ export interface RiskAssessmentReport {
   createdAt?: string;
 }
 
+export interface PaperPortfolioRiskMetrics {
+  sessionName: string;
+  currency: string;
+  currentEquity: number;
+  openPositionsCount: number;
+  totalInvestedCapital: number;
+  currentExposurePct: number;
+  topAssetSymbol: string | null;
+  topAssetConcentrationPct: number;
+  unprotectedPositionsCount: number;
+  stopLossCoveragePct: number;
+  unrealizedPnl: number;
+  avgRiskReward: number | null;
+  maxDrawdown: number;
+  riskStatus: 'LOW RISK' | 'MEDIUM RISK' | 'HIGH RISK' | 'CRITICAL RISK';
+}
+
 export interface RiskAnalyticsOverview {
+  source: 'csv' | 'paper' | 'combined';
   historicalRiskTrend: Array<{
     id: number;
     date: string;
@@ -362,6 +466,7 @@ export interface RiskAnalyticsOverview {
   tradeMetricsSource: string;
   drawdownSeries: Array<{ label: string; drawdown: number }>;
   dailyPnlSeries: Array<{ date: string; pnl: number }>;
+  paperPortfolioRisk: PaperPortfolioRiskMetrics | null;
 }
 
 export interface SimSessionSummary {
@@ -386,13 +491,19 @@ export interface SimOrderRecord {
   orderType: 'MARKET' | 'LIMIT' | 'STOP';
   quantity: number;
   entryPrice: number;
+  executionPrice: number | null;
   limitPrice: number | null;
   stopPrice: number | null;
   stopLoss: number | null;
   takeProfit: number | null;
-  status: 'PENDING' | 'OPEN' | 'CLOSED' | 'CANCELLED';
+  status: 'PENDING' | 'OPEN' | 'CLOSED' | 'CANCELLED' | 'REJECTED';
+  fees: number;
+  rejectionReason: string | null;
+  clientOrderId?: string | null;
+  investedAmount?: number;
   currentPrice?: number | null;
   unrealizedPnl?: number;
+  pnlPct?: number;
   dataSource?: string;
   dataStatus?: string;
   createdAt: string;
@@ -439,14 +550,20 @@ export interface PnlAnalyticsData {
   losingTrades: number;
   breakevenTrades: number;
   winRatePct: number;
+  avgProfit: number;
+  avgLoss: number;
+  profitFactor: number | null;
   maxDrawdown: number;
   totalCharges: number;
   cumulativeCurve: Array<{ date: string; label: string; cumulativePnl: number; equity: number; drawdown: number }>;
   dailyPnlSeries: Array<{ date: string; pnl: number; trades: number }>;
+  weeklyPnlSeries: Array<{ week: string; pnl: number; trades: number }>;
   monthlyPnlSeries: Array<{ month: string; pnl: number; trades: number }>;
   profitVsLossDonut: Array<{ name: string; value: number }>;
   assetWisePnl: Array<{ asset: string; pnl: number; trades: number; winRate: number }>;
   winLossDistribution: Array<{ label: string; count: number }>;
+  tradeDurationBuckets: Array<{ bucket: string; count: number; avgPnl: number }>;
+  winRateTrend: Array<{ tradeIndex: number; date: string; winRatePct: number }>;
 }
 
 export interface SimSessionSnapshot {
@@ -458,6 +575,8 @@ export interface SimSessionSnapshot {
     startingBalance: number;
     availableCash: number;
     currentEquity: number;
+    totalInvestedCapital: number;
+    overallReturnPct: number;
     openPositionsCount: number;
     pendingOrdersCount: number;
     realizedPnl: number;
@@ -471,9 +590,77 @@ export interface SimSessionSnapshot {
   };
   openPositions: SimOrderRecord[];
   pendingOrders: SimOrderRecord[];
+  allOrders: SimOrderRecord[];
   completedTrades: SimTradeRecord[];
   analytics: PnlAnalyticsData;
   triggeredEvents: string[];
+}
+
+export interface PreTradeSimRiskCheck {
+  overallScore: number;
+  riskCategory: 'LOW RISK' | 'MEDIUM RISK' | 'HIGH RISK' | 'CRITICAL RISK';
+  shouldWarn: boolean;
+  symbol: string;
+  displayName: string;
+  side: 'BUY' | 'SELL';
+  orderType: 'MARKET' | 'LIMIT' | 'STOP';
+  metrics: {
+    estimatedPrice: number;
+    orderValue: number;
+    estimatedFees: number;
+    availableCash: number;
+    currentEquity: number;
+    capitalAtRiskAmount: number | null;
+    capitalAtRiskPct: number | null;
+    exposureAfterPct: number;
+    concentrationAfterPct: number;
+    riskRewardRatio: number | null;
+    marketAtrPct: number | null;
+    suddenMoveDetected: boolean;
+  };
+  detectedIssues: string[];
+  recommendations: string[];
+  dataSource: string;
+}
+
+export interface SimPerformanceReport {
+  sessionId: number;
+  sessionName: string;
+  currency: string;
+  generatedAt: string;
+  initialBalance: number;
+  availableCash: number;
+  finalEquity: number;
+  totalInvestedCapital: number;
+  realizedPnl: number;
+  unrealizedPnl: number;
+  netPnl: number;
+  returnPct: number;
+  totalTrades: number;
+  winningTrades: number;
+  losingTrades: number;
+  breakevenTrades: number;
+  winRatePct: number;
+  profitFactor: number | null;
+  maxDrawdown: number;
+  avgWin: number;
+  avgLoss: number;
+  totalCharges: number;
+  bestTrade: { symbol: string; netPnl: number; side: string; closedAt: string } | null;
+  worstTrade: { symbol: string; netPnl: number; side: string; closedAt: string } | null;
+  assetWisePerformance: Array<{ asset: string; pnl: number; trades: number; winRate: number }>;
+  riskAnalysis: {
+    openPositionsCount: number;
+    unprotectedPositionsCount: number;
+    stopLossCoveragePct: number;
+    currentExposurePct: number;
+    topAssetConcentrationPct: number;
+    avgRiskAssessmentScore: number | null;
+    summary: string;
+  };
+  aiRecommendations: string[];
+  aiSummary: string;
+  aiError?: string;
 }
 
 export interface CsvColumnMapping {
@@ -570,4 +757,14 @@ export interface CsvAnalysisReport {
   createdAt?: string;
 }
 
-export type ActiveTab = 'dashboard' | 'market' | 'risk' | 'csv' | 'history' | 'settings';
+export type ActiveTab =
+  | 'dashboard'
+  | 'market'
+  | 'risk'
+  | 'csv'
+  | 'paper'
+  | 'history'
+  | 'reports'
+  | 'settings';
+
+

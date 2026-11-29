@@ -172,15 +172,15 @@ export const PnlAnalyticsPanel: React.FC<PnlAnalyticsPanelProps> = ({
         </div>
       </div>
 
-      {/* 8 Interactive P&L Analytics Charts */}
+      {/* 10 Interactive P&L Analytics Charts */}
       {!hasTrades ? (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-          No trades fall inside the selected date filter for <strong>{analytics.sourceLabel}</strong>. Execute a paper trade or widen the date range to populate all 8 P&amp;L analytics charts.
+          No trades fall inside the selected date filter for <strong>{analytics.sourceLabel}</strong>. Execute and close virtual paper trades or widen the date range to populate all 10 P&amp;L analytics charts.
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* 1. Cumulative P&L Line Chart */}
-          <ChartPanel title="1. Cumulative P&L Trend" subtitle="Chronological cumulative net profit and loss">
+          <ChartPanel title="1. Cumulative P&L Line Chart" subtitle="Chronological cumulative net profit and loss">
             <ResponsiveContainer width="100%" height={230}>
               <LineChart data={analytics.cumulativeCurve}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
@@ -194,7 +194,7 @@ export const PnlAnalyticsPanel: React.FC<PnlAnalyticsPanelProps> = ({
           </ChartPanel>
 
           {/* 2. Daily P&L Bar Chart */}
-          <ChartPanel title="2. Daily P&L Performance" subtitle="Realized net P&L grouped by trading date">
+          <ChartPanel title="2. Daily P&L Bar Chart" subtitle="Realized net P&L grouped by trading date">
             <ResponsiveContainer width="100%" height={230}>
               <BarChart data={analytics.dailyPnlSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
@@ -211,8 +211,26 @@ export const PnlAnalyticsPanel: React.FC<PnlAnalyticsPanelProps> = ({
             </ResponsiveContainer>
           </ChartPanel>
 
-          {/* 3. Monthly P&L Bar Chart */}
-          <ChartPanel title="3. Monthly P&L Breakdown" subtitle="Aggregated realized return by calendar month">
+          {/* 3. Weekly P&L Chart */}
+          <ChartPanel title="3. Weekly P&L Chart" subtitle="Aggregated realized return by ISO trading week">
+            <ResponsiveContainer width="100%" height={230}>
+              <BarChart data={analytics.weeklyPnlSeries || []}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                <XAxis dataKey="week" tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} width={58} />
+                <ReferenceLine y={0} stroke="#64748B" />
+                <Tooltip contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', fontSize: '12px', color: '#F8FAFC' }} />
+                <Bar dataKey="pnl" name="Weekly P&L" radius={[3, 3, 0, 0]}>
+                  {(analytics.weeklyPnlSeries || []).map((entry, idx) => (
+                    <Cell key={idx} fill={entry.pnl >= 0 ? '#10B981' : '#EF4444'} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartPanel>
+
+          {/* 4. Monthly P&L Chart */}
+          <ChartPanel title="4. Monthly P&L Chart" subtitle="Aggregated realized return by calendar month">
             <ResponsiveContainer width="100%" height={230}>
               <BarChart data={analytics.monthlyPnlSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
@@ -229,8 +247,46 @@ export const PnlAnalyticsPanel: React.FC<PnlAnalyticsPanelProps> = ({
             </ResponsiveContainer>
           </ChartPanel>
 
-          {/* 4. Profit vs Loss Donut Chart */}
-          <ChartPanel title="4. Profit vs Loss Donut Chart" subtitle="Gross profit captured vs gross losses incurred">
+          {/* 5. Account Equity Curve */}
+          <ChartPanel title="5. Account Equity Curve" subtitle="Virtual starting capital progression across executed trades">
+            <ResponsiveContainer width="100%" height={230}>
+              <AreaChart data={analytics.cumulativeCurve}>
+                <defs>
+                  <linearGradient id="pnlEquityGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#94A3B8' }} minTickGap={22} />
+                <YAxis domain={['auto', 'auto']} tick={{ fontSize: 10, fill: '#94A3B8' }} width={62} />
+                <Tooltip contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', fontSize: '12px', color: '#F8FAFC' }} />
+                <Area type="monotone" dataKey="equity" name="Account Equity" stroke="#10B981" strokeWidth={2} fill="url(#pnlEquityGrad)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </ChartPanel>
+
+          {/* 6. Drawdown Chart */}
+          <ChartPanel title="6. Drawdown Chart" subtitle="Peak-to-trough virtual capital decline">
+            <ResponsiveContainer width="100%" height={230}>
+              <AreaChart data={analytics.cumulativeCurve}>
+                <defs>
+                  <linearGradient id="pnlDdGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#EF4444" stopOpacity={0.32} />
+                    <stop offset="95%" stopColor="#EF4444" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#94A3B8' }} minTickGap={22} />
+                <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} width={58} />
+                <Tooltip contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', fontSize: '12px', color: '#F8FAFC' }} />
+                <Area type="monotone" dataKey="drawdown" name="Drawdown" stroke="#EF4444" strokeWidth={2} fill="url(#pnlDdGrad)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </ChartPanel>
+
+          {/* 7. Winning vs Losing Trades Donut Chart */}
+          <ChartPanel title="7. Winning vs Losing Trades Donut Chart" subtitle="Gross profit captured vs gross losses incurred">
             <ResponsiveContainer width="100%" height={230}>
               <PieChart>
                 <Pie
@@ -253,8 +309,8 @@ export const PnlAnalyticsPanel: React.FC<PnlAnalyticsPanelProps> = ({
             </ResponsiveContainer>
           </ChartPanel>
 
-          {/* 5. Asset-Wise P&L Comparison */}
-          <ChartPanel title="5. Asset-Wise P&L Comparison" subtitle="Net realized profit or loss per financial instrument">
+          {/* 8. Asset-Wise P&L Comparison */}
+          <ChartPanel title="8. Asset-Wise P&L Comparison" subtitle="Net realized profit or loss per financial instrument">
             <ResponsiveContainer width="100%" height={230}>
               <BarChart data={analytics.assetWisePnl}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
@@ -271,58 +327,30 @@ export const PnlAnalyticsPanel: React.FC<PnlAnalyticsPanelProps> = ({
             </ResponsiveContainer>
           </ChartPanel>
 
-          {/* 6. Equity Curve Chart */}
-          <ChartPanel title="6. Account Equity Curve" subtitle="Starting capital progression across executed trades">
+          {/* 9. Trade Duration Distribution */}
+          <ChartPanel title="9. Trade Duration Distribution" subtitle="Count of completed simulated trades by holding period">
             <ResponsiveContainer width="100%" height={230}>
-              <AreaChart data={analytics.cumulativeCurve}>
-                <defs>
-                  <linearGradient id="pnlEquityGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
+              <BarChart data={analytics.tradeDurationBuckets || []}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#94A3B8' }} minTickGap={22} />
-                <YAxis domain={['auto', 'auto']} tick={{ fontSize: 10, fill: '#94A3B8' }} width={62} />
-                <Tooltip contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', fontSize: '12px', color: '#F8FAFC' }} />
-                <Area type="monotone" dataKey="equity" name="Account Equity" stroke="#10B981" strokeWidth={2} fill="url(#pnlEquityGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </ChartPanel>
-
-          {/* 7. Drawdown Chart */}
-          <ChartPanel title="7. Equity Drawdown Curve" subtitle="Peak-to-trough capital decline">
-            <ResponsiveContainer width="100%" height={230}>
-              <AreaChart data={analytics.cumulativeCurve}>
-                <defs>
-                  <linearGradient id="pnlDdGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#EF4444" stopOpacity={0.32} />
-                    <stop offset="95%" stopColor="#EF4444" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#94A3B8' }} minTickGap={22} />
-                <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} width={58} />
-                <Tooltip contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', fontSize: '12px', color: '#F8FAFC' }} />
-                <Area type="monotone" dataKey="drawdown" name="Drawdown" stroke="#EF4444" strokeWidth={2} fill="url(#pnlDdGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </ChartPanel>
-
-          {/* 8. Winning vs Losing Trades Chart */}
-          <ChartPanel title="8. Winning vs Losing Trades" subtitle="Count of closed winners, losers, and breakeven trades">
-            <ResponsiveContainer width="100%" height={230}>
-              <BarChart data={analytics.winLossDistribution}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94A3B8' }} />
+                <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#94A3B8' }} />
                 <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} width={40} allowDecimals={false} />
                 <Tooltip contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', fontSize: '12px', color: '#F8FAFC' }} />
-                <Bar dataKey="count" name="Trades" radius={[3, 3, 0, 0]}>
-                  <Cell fill="#10B981" />
-                  <Cell fill="#EF4444" />
-                  <Cell fill="#64748B" />
-                </Bar>
+                <Bar dataKey="count" name="Trades" fill="#8B5CF6" radius={[3, 3, 0, 0]} />
               </BarChart>
+            </ResponsiveContainer>
+          </ChartPanel>
+
+          {/* 10. Win-Rate Trend */}
+          <ChartPanel title="10. Win-Rate Trend (%)" subtitle="Rolling cumulative win rate progression across trades">
+            <ResponsiveContainer width="100%" height={230}>
+              <LineChart data={analytics.winRateTrend || []}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                <XAxis dataKey="tradeIndex" tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: '#94A3B8' }} width={40} />
+                <ReferenceLine y={50} stroke="#64748B" strokeDasharray="3 3" />
+                <Tooltip contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', fontSize: '12px', color: '#F8FAFC' }} />
+                <Line type="monotone" dataKey="winRatePct" name="Win Rate %" stroke="#F59E0B" strokeWidth={2.2} dot={{ r: 2.5 }} />
+              </LineChart>
             </ResponsiveContainer>
           </ChartPanel>
         </div>
